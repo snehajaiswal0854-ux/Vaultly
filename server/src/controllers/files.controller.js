@@ -1,5 +1,8 @@
 'use strict';
 
+const crypto = require('crypto');
+const cloudinary = require('cloudinary').v2;
+const { EXTENSION_INDEX } = require('../config/fileTypes');
 const File = require('../models/File');
 const ShareLink = require('../models/ShareLink');
 const User = require('../models/User');
@@ -255,4 +258,269 @@ const deleteFile = asyncHandler(async (req, res) => {
   });
 });
 
-module.exports = { uploadFile, listFiles, getFile, downloadFile, previewFile, renameFile, deleteFile };
+
+const uploadSignature = asyncHandler(async (req, res) => {
+  if (!config.cloudinaryConfigured) {
+    throw new ApiError(503, 'Cloud storage is not configured on this server.', 'STORAGE_NOT_CONFIGURED');
+  }
+
+  const originalName = req.body?.originalName;
+  const size = Number(req.body?.size);
+  if (!originalName || !Number.isFinite(size) || size < 1) {
+    throw new ApiError(422, 'Choose a valid file to upload.', 'VALIDATION_ERROR');
+  }
+  if (size > config.maxFileSize) {
+    throw new ApiError(413, `This file is larger than the ${Math.round(config.maxFileSize / (1024 * 1024))} MB limit.`, 'FILE_TOO_LARGE');
+  }
+
+  const safeName = cleanFileName(originalName);
+  const rawExtension = splitName(safeName).extension.toLowerCase();
+  const extension = rawExtension === 'jpeg' ? 'jpg' : rawExtension;
+  const entry = EXTENSION_INDEX.get(extension);
+  if (!entry) {
+    throw new ApiError(415, `Files of type ${rawExtension ? `.${rawExtension}` : '(no extension)'} are not supported.`, 'UNSUPPORTED_FILE_TYPE');
+  }
+
+  const available = Math.max(0, req.user.storageLimit - req.user.storageUsed);
+  if (size > available) {
+    throw new ApiError(507, 'There is not enough storage space for this file.', 'STORAGE_QUOTA_EXCEEDED');
+  }
+
+  cloudinary.config({
+    cloud_name: config.cloudinary.cloudName,
+    api_key: config.cloudinary.apiKey,
+    api_secret: config.cloudinary.apiSecret,
+    secure: true,
+  });
+
+  const folder = `${config.cloudinary.folder}/${req.user._id}`;
+  const publicId = `${folder}/${crypto.randomUUID()}`;
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = cloudinary.utils.api_sign_request(
+    { timestamp, public_id: publicId, type: 'authenticated' },
+    config.cloudinary.apiSecret
+  );
+
+  res.json({
+    cloudName: config.cloudinary.cloudName,
+    apiKey: config.cloudinary.apiKey,
+    timestamp,
+    signature,
+    publicId,
+    type: 'authenticated',
+    resourceType: 'auto',
+    maxSizeBytes: config.maxFileSize,
+  });
+});
+
+const uploadFinalize = asyncHandler(async (req, res) => {
+  if (!config.cloudinaryConfigured) {
+    throw new ApiError(503, 'Cloud storage is not configured on this server.', 'STORAGE_NOT_CONFIGURED');
+  }
+
+  const publicId = String(req.body?.publicId || '').trim();
+  const originalName = req.body?.originalName;
+  if (!publicId || !originalName) {
+    throw new ApiError(422, 'Invalid upload completion request.', 'VALIDATION_ERROR');
+  }
+
+  const requestedResourceType = String(req.body?.resourceType || '').trim();
+  if (requestedResourceType && !['auto', 'image', 'raw', 'video'].includes(requestedResourceType)) {
+    throw new ApiError(422, 'Invalid upload completion request.', 'VALIDATION_ERROR');
+  }
+
+  const folder = `${config.cloudinary.folder}/${req.user._id}`;
+  const folderPrefix = `${folder}/`;
+  if (!publicId.startsWith(folderPrefix)) {
+    throw new ApiError(403, 'This upload does not belong to you.', 'FORBIDDEN');
+  }
+
+  const assetName = publicId.slice(folderPrefix.length);
+  // Cloudinary may append the file extension to the public id for raw uploads.
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.[A-Za-z0-9]{1,10})?$/i.test(assetName)) {
+    throw new ApiError(403, 'This upload does not belong to you.', 'FORBIDDEN');
+  }
+
+  const existingFile = await File.findOne({ 'storage.provider': 'cloudinary', 'storage.key': publicId });
+  if (existingFile) {
+    throw new ApiError(409, 'This upload has already been finalized.', 'UPLOAD_ALREADY_FINALIZED');
+  }
+
+  const safeName = cleanFileName(originalName);
+  const rawExtension = splitName(safeName).extension.toLowerCase();
+  const extension = rawExtension === 'jpeg' ? 'jpg' : rawExtension;
+  const entry = EXTENSION_INDEX.get(extension);
+  if (!entry) {
+    throw new ApiError(415, `Files of type ${rawExtension ? `.${rawExtension}` : '(no extension)'} are not supported.`, 'UNSUPPORTED_FILE_TYPE');
+  }
+
+  cloudinary.config({
+    cloud_name: config.cloudinary.cloudName,
+    api_key: config.cloudinary.apiKey,
+    api_secret: config.cloudinary.apiSecret,
+    secure: true,
+  });
+
+  const candidateTypes = Array.from(
+    new Set(
+      requestedResourceType && requestedResourceType !== 'auto'
+        ? [requestedResourceType, 'raw', 'image', 'video']
+        : ['raw', 'image', 'video']
+    )
+  );
+
+  let resource = null;
+  for (const resourceType of candidateTypes) {
+    try {
+      resource = await cloudinary.api.resource(publicId, { type: 'authenticated', resource_type: resourceType });
+      break;
+    } catch (error) {
+      resource = null;
+    }
+  }
+
+  if (!resource) {
+    throw new ApiError(404, 'The uploaded file could not be found in cloud storage.', 'STORED_FILE_MISSING');
+  }
+
+  if (resource.type !== 'authenticated' || resource.public_id !== publicId) {
+    throw new ApiError(403, 'This upload does not belong to you.', 'FORBIDDEN');
+  }
+
+  const actualResourceType = resource.resource_type || 'raw';
+  if (!['image', 'raw', 'video'].includes(actualResourceType)) {
+    await cloudinary.uploader.destroy(publicId, { resource_type: actualResourceType, type: 'authenticated' }).catch(() => {});
+    throw new ApiError(415, 'This file type is not supported.', 'UNSUPPORTED_FILE_TYPE');
+  }
+
+  const size = Number(resource.bytes || 0);
+  if (!size || size < 1) {
+    await cloudinary.uploader.destroy(publicId, { resource_type: actualResourceType, type: 'authenticated' }).catch(() => {});
+    throw new ApiError(422, 'This file is empty.', 'EMPTY_FILE');
+  }
+  if (size > config.maxFileSize) {
+    await cloudinary.uploader.destroy(publicId, { resource_type: actualResourceType, type: 'authenticated' }).catch(() => {});
+    throw new ApiError(413, 'This file is larger than the allowed limit.', 'FILE_TOO_LARGE');
+  }
+
+  const signedUrl = cloudinary.url(publicId, {
+    type: 'authenticated',
+    resource_type: actualResourceType,
+    sign_url: true,
+    secure: true,
+  });
+
+  let response;
+  try {
+    response = await fetch(signedUrl);
+  } catch (error) {
+    await cloudinary.uploader.destroy(publicId, { resource_type: actualResourceType, type: 'authenticated' }).catch(() => {});
+    throw new ApiError(502, 'Cloud storage is temporarily unavailable. Please try again.', 'STORAGE_UNAVAILABLE');
+  }
+
+  if (!response.ok || !response.body) {
+    await cloudinary.uploader.destroy(publicId, { resource_type: actualResourceType, type: 'authenticated' }).catch(() => {});
+    throw new ApiError(502, 'Cloud storage could not deliver this file. Please try again.', 'STORAGE_UNAVAILABLE');
+  }
+
+  let buffer;
+  try {
+    buffer = Buffer.from(await response.arrayBuffer());
+  } catch (error) {
+    await cloudinary.uploader.destroy(publicId, { resource_type: actualResourceType, type: 'authenticated' }).catch(() => {});
+    throw new ApiError(502, 'Cloud storage could not deliver this file. Please try again.', 'STORAGE_UNAVAILABLE');
+  }
+
+  if (buffer.length !== size) {
+    await cloudinary.uploader.destroy(publicId, { resource_type: actualResourceType, type: 'authenticated' }).catch(() => {});
+    throw new ApiError(422, 'The uploaded file size does not match cloud storage.', 'FILE_SIZE_MISMATCH');
+  }
+
+  let meta;
+  try {
+    meta = await validateUpload({
+      buffer,
+      originalName: safeName,
+      declaredMime: undefined,
+    });
+  } catch (error) {
+    await cloudinary.uploader.destroy(publicId, { resource_type: actualResourceType, type: 'authenticated' }).catch(() => {});
+    throw error;
+  }
+
+  if (meta.extension !== extension) {
+    await cloudinary.uploader.destroy(publicId, { resource_type: actualResourceType, type: 'authenticated' }).catch(() => {});
+    throw new ApiError(415, 'The file content does not match its extension.', 'FILE_TYPE_MISMATCH');
+  }
+
+  if (resource.format) {
+    const cloudFormat = String(resource.format).toLowerCase();
+    const expectedFormat = extension === 'jpg' ? 'jpg' : extension;
+    if (cloudFormat !== expectedFormat && !(expectedFormat === 'jpg' && cloudFormat === 'jpeg')) {
+      await cloudinary.uploader.destroy(publicId, { resource_type: actualResourceType, type: 'authenticated' }).catch(() => {});
+      throw new ApiError(415, 'The uploaded file content does not match its extension.', 'FILE_TYPE_MISMATCH');
+    }
+  }
+
+  const available = Math.max(0, req.user.storageLimit - req.user.storageUsed);
+  if (size > available) {
+    await cloudinary.uploader.destroy(publicId, { resource_type: actualResourceType, type: 'authenticated' }).catch(() => {});
+    throw new ApiError(507, 'There is not enough storage space for this file.', 'STORAGE_QUOTA_EXCEEDED');
+  }
+
+  const stored = {
+    provider: 'cloudinary',
+    key: publicId,
+    resourceType: actualResourceType,
+    format: resource.format || extension,
+  };
+
+  let reserved = false;
+  let fileDoc = null;
+  try {
+    const updatedUser = await reserveStorage(req.user._id, size);
+    if (!updatedUser) {
+      throw new ApiError(507, 'There is not enough storage space for this file.', 'STORAGE_QUOTA_EXCEEDED');
+    }
+    reserved = true;
+
+    const desiredName = await uniqueFileName(req.user._id, safeName);
+    fileDoc = await File.create({
+      owner: req.user._id,
+      name: desiredName,
+      originalName: meta.originalName,
+      type: meta.type,
+      typeLabel: meta.typeLabel,
+      mime: meta.mime,
+      extension: meta.extension,
+      previewKind: meta.previewKind,
+      size: meta.size,
+      checksum: meta.checksum,
+      storage: stored,
+    });
+  } catch (error) {
+    if (error && error.code === 11000) {
+      const already = await File.findOne({ 'storage.provider': 'cloudinary', 'storage.key': publicId });
+      if (already) {
+        if (reserved) await releaseStorage(req.user._id, size).catch(() => {});
+        throw new ApiError(409, 'This upload has already been finalized.', 'UPLOAD_ALREADY_FINALIZED');
+      }
+    }
+    if (reserved) await releaseStorage(req.user._id, size).catch(() => {});
+    await deleteStored(stored).catch((cleanupError) => console.error('[upload rollback]', cleanupError.message));
+    throw error;
+  }
+
+  await logActivity({
+    owner: req.user._id,
+    type: 'upload',
+    message: `Uploaded “${fileDoc.name}”.`,
+    file: fileDoc._id,
+    fileName: fileDoc.name,
+    meta: { size: fileDoc.size, type: fileDoc.type },
+  });
+
+  res.status(201).json({ file: serializeFile(fileDoc) });
+});
+
+module.exports = { uploadFile, listFiles, getFile, downloadFile, previewFile, renameFile, deleteFile, uploadSignature, uploadFinalize };

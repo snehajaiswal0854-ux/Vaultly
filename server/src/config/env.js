@@ -47,13 +47,19 @@ const cloudinary = {
 };
 const cloudinaryConfigured = Boolean(cloudinary.cloudName && cloudinary.apiKey && cloudinary.apiSecret);
 
+if (isProduction && !cloudinaryConfigured) {
+  throw new Error(
+    'Cloudinary is required in production. Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET.'
+  );
+}
+
 const smtp = {
   host: process.env.SMTP_HOST || '',
   port: int(process.env.SMTP_PORT, 587, { min: 1, max: 65535 }),
   secure: bool(process.env.SMTP_SECURE, false),
   user: process.env.SMTP_USER || '',
   pass: process.env.SMTP_PASS || '',
-  from: process.env.EMAIL_FROM || 'Vaultly <no-reply@vaultly.local>',
+  from: process.env.SMTP_FROM || process.env.EMAIL_FROM || 'Vaultly <no-reply@vaultly.local>',
 };
 const emailConfigured = Boolean(smtp.host && smtp.from);
 
@@ -84,7 +90,12 @@ module.exports = {
   emailConfigured,
   // Number of trusted reverse-proxy hops. Keep it off unless a proxy sits in front of the API,
   // otherwise a client can spoof X-Forwarded-For and get around IP rate limits.
-  trustProxy: trustProxyHops(process.env.TRUST_PROXY),
+  trustProxy:
+    process.env.TRUST_PROXY === undefined || process.env.TRUST_PROXY === ''
+      ? isProduction
+        ? 1
+        : false
+      : trustProxyHops(process.env.TRUST_PROXY),
   // CSP is enforced in production. In development it runs in report-only mode unless CSP_REPORT_ONLY=false.
   cspReportOnly: bool(process.env.CSP_REPORT_ONLY, !isProduction),
   // Extra origins for connect-src (for example a separate API origin or a Cloudinary upload endpoint).

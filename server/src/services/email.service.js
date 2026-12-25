@@ -65,15 +65,26 @@ function emailLayout({ preheader, heading, bodyHtml, ctaLabel, ctaUrl, footnote 
 /** Returns { delivered, reason? }. Never throws; callers decide what to tell the user. */
 async function sendMail({ to, subject, html, text }) {
   if (!config.emailConfigured) {
-    console.log(`[email:dev] Email not sent (SMTP is not configured).\n  To: ${to}\n  Subject: ${subject}\n  ${text.replace(/\n/g, '\n  ')}`);
+    if (!config.isProduction) {
+      console.log(`[email:dev] Email not sent (SMTP is not configured).\n  To: ${to}\n  Subject: ${subject}\n  ${text.replace(/\n/g, '\n  ')}`);
+    } else {
+      console.error('[email] SMTP is not configured; email was not sent.');
+    }
     return { delivered: false, reason: 'not_configured' };
   }
 
   try {
-    await getTransporter().sendMail({ from: config.smtp.from, to, subject, html, text });
+    const info = await getTransporter().sendMail({ from: config.smtp.from, to, subject, html, text });
+    const accepted = Array.isArray(info?.accepted) ? info.accepted.map(String) : [];
+    if (accepted.length === 0 || !accepted.some((value) => value.toLowerCase() === String(to).toLowerCase())) {
+      console.error('[email] SMTP did not accept the recipient:', to);
+      return { delivered: false, reason: 'not_accepted' };
+    }
     return { delivered: true };
   } catch (error) {
     console.error('[email] Send failed:', error.message);
+    // Allow a later retry with fresh settings after a failure.
+    transporter = null;
     return { delivered: false, reason: 'send_failed' };
   }
 }
@@ -119,4 +130,4 @@ async function sendShareEmail({ to, senderName, fileName, fileSize, link, messag
   return sendMail({ to, subject, html, text });
 }
 
-module.exports = { sendMail, sendPasswordResetEmail, sendShareEmail, emailConfigured: config.emailConfigured };
+module.exports = { sendPasswordResetEmail, sendShareEmail };

@@ -4,13 +4,25 @@ const mongoose = require('mongoose');
 const config = require('./env');
 
 let memoryServer = null;
+let connectionPromise = null;
 
 async function connectDb() {
   mongoose.set('strictQuery', true);
 
   if (config.mongoUri) {
-    await mongoose.connect(config.mongoUri, { serverSelectionTimeoutMS: 15000 });
-    return { kind: 'mongodb', label: 'MongoDB' };
+    if (mongoose.connection.readyState === 1) {
+      return { kind: 'mongodb', label: 'MongoDB' };
+    }
+    if (!connectionPromise) {
+      connectionPromise = mongoose
+        .connect(config.mongoUri, { serverSelectionTimeoutMS: 15000 })
+        .then(() => ({ kind: 'mongodb', label: 'MongoDB' }))
+        .catch((error) => {
+          connectionPromise = null;
+          throw error;
+        });
+    }
+    return connectionPromise;
   }
 
   if (config.isProduction) {
@@ -18,12 +30,26 @@ async function connectDb() {
   }
 
   // Development fallback: a real MongoDB server that lives in memory for this process.
-  const { MongoMemoryServer } = require('mongodb-memory-server');
-  memoryServer = await MongoMemoryServer.create({
-    binary: process.env.MONGOMS_VERSION ? { version: process.env.MONGOMS_VERSION } : undefined,
-  });
-  await mongoose.connect(memoryServer.getUri('vaultly'));
-  return { kind: 'memory', label: 'in-memory MongoDB (development only)' };
+  if (memoryServer) {
+    if (mongoose.connection.readyState === 1) {
+      return { kind: 'memory', label: 'in-memory MongoDB (development only)' };
+    }
+  }
+
+  if (!connectionPromise) {
+    connectionPromise = (async () => {
+      const { MongoMemoryServer } = require('mongodb-memory-server');
+      memoryServer = await MongoMemoryServer.create({
+        binary: process.env.MONGOMS_VERSION ? { version: process.env.MONGOMS_VERSION } : undefined,
+      });
+      await mongoose.connect(memoryServer.getUri('vaultly'));
+      return { kind: 'memory', label: 'in-memory MongoDB (development only)' };
+    })().catch((error) => {
+      connectionPromise = null;
+      throw error;
+    });
+  }
+  return connectionPromise;
 }
 
 async function disconnectDb() {
@@ -32,6 +58,7 @@ async function disconnectDb() {
     await memoryServer.stop().catch(() => {});
     memoryServer = null;
   }
+  connectionPromise = null;
 }
 
 module.exports = { connectDb, disconnectDb };

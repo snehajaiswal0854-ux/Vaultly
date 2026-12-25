@@ -8,6 +8,8 @@ const router = express.Router();
 
 router.get('/', controller.listFiles);
 router.post('/', uploadSingleFile, controller.uploadFile);
+router.post('/upload-signature', controller.uploadSignature);
+router.post('/upload-finalize', controller.uploadFinalize);
 router.get('/:id', controller.getFile);
 router.get('/:id/download', controller.downloadFile);
 router.get('/:id/preview', controller.previewFile);

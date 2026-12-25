@@ -7,6 +7,8 @@ const { getMeta } = require('../controllers/meta.controller');
 const router = express.Router();
 
 router.get('/meta', getMeta);
+router.get('/internal/cleanup', require('../controllers/cleanup.controller').runCleanup);
+router.get('/internal/reconcile-storage', require('../controllers/cleanup.controller').runReconciliation);
 router.use('/auth', require('./auth.routes'));
 router.use('/share', require('./publicShare.routes'));
 

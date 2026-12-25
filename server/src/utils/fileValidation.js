@@ -3,7 +3,7 @@
 const path = require('path');
 const { TextDecoder } = require('util');
 const { ApiError } = require('./ApiError');
-const { EXTENSION_INDEX, FILE_TYPE_BY_KEY } = require('../config/fileTypes');
+const { EXTENSION_INDEX } = require('../config/fileTypes');
 const { cleanFileName, splitName } = require('./fileNames');
 const { sha256 } = require('./tokens');
 
@@ -117,8 +117,4 @@ async function validateUpload({ buffer, originalName, declaredMime }) {
   };
 }
 
-function isPreviewable(previewKind) {
-  return Boolean(previewKind && FILE_TYPE_BY_KEY[previewKind]);
-}
-
-module.exports = { validateUpload, isPreviewable, decodeText };
+module.exports = { validateUpload, decodeText };

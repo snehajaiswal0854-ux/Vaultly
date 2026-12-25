@@ -35,6 +35,16 @@ const fileSchema = new mongoose.Schema(
 fileSchema.index({ owner: 1, isDeleted: 1, createdAt: -1 });
 fileSchema.index({ owner: 1, isDeleted: 1, type: 1 });
 fileSchema.index(
+  { 'storage.key': 1 },
+  {
+    unique: true,
+    name: 'uniq_storage_key',
+    partialFilterExpression: { 'storage.key': { $exists: true, $type: 'string' } },
+  }
+);
+// Claim timestamp used to make permanent deletion atomic across restore and cleanup.
+fileSchema.add({ purgeClaimedAt: { type: Date, default: null } });
+fileSchema.index(
   { owner: 1, name: 1 },
   { unique: true, partialFilterExpression: { isDeleted: false }, name: 'uniq_active_file_name_per_owner' }
 );

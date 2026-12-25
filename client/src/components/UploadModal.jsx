@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { AlertCircle, Check, CheckCircle2, CloudUpload, Plus, RotateCcw, Upload, X } from 'lucide-react';
-import { api, getErrorMessage } from '../lib/api';
+import { api, API_ORIGIN, getErrorMessage } from '../lib/api';
 import { ALLOWED_EXTENSIONS_TEXT } from '../lib/fileMeta';
 import { cx, formatBytes } from '../lib/format';
 import { notifyFilesChanged } from '../lib/hooks';
@@ -111,19 +111,65 @@ export function UploadModal() {
     );
 
     try {
-      const form = new FormData();
-      form.append('file', item.file, item.name);
-      const response = await api.post('/files', form, {
-        signal: controller.signal,
-        timeout: 0,
-        onUploadProgress: (event) => {
-          if (!event.total) return;
-          const progress = Math.min(99, Math.round((event.loaded / event.total) * 100));
-          setItems((previous) =>
-            previous.map((entry) => (entry.id === item.id ? { ...entry, progress } : entry))
-          );
-        },
-      });
+      let response;
+      if (API_ORIGIN) {
+        const signatureResponse = await api.post(
+          '/files/upload-signature',
+          { originalName: item.name, size: item.file.size },
+          { signal: controller.signal }
+        );
+        const signature = signatureResponse.data;
+        const cloudForm = new FormData();
+        cloudForm.append('file', item.file, item.name);
+        cloudForm.append('api_key', signature.apiKey);
+        cloudForm.append('timestamp', signature.timestamp);
+        cloudForm.append('signature', signature.signature);
+        cloudForm.append('public_id', signature.publicId);
+        cloudForm.append('type', signature.type);
+        const cloudResponse = await axios.post(
+          `https://api.cloudinary.com/v1_1/${signature.cloudName}/${signature.resourceType}/upload`,
+          cloudForm,
+          {
+            signal: controller.signal,
+            timeout: 0,
+            onUploadProgress: (event) => {
+              if (!event.total) return;
+              const progress = Math.min(95, Math.round((event.loaded / event.total) * 100));
+              setItems((previous) =>
+                previous.map((entry) => (entry.id === item.id ? { ...entry, progress } : entry))
+              );
+            },
+          }
+        );
+        setItems((previous) =>
+          previous.map((entry) => (entry.id === item.id ? { ...entry, progress: 98 } : entry))
+        );
+        response = await api.post(
+          '/files/upload-finalize',
+          {
+            publicId: cloudResponse.data.public_id,
+            resourceType: cloudResponse.data.resource_type,
+            format: cloudResponse.data.format,
+            bytes: cloudResponse.data.bytes,
+            originalName: item.name,
+          },
+          { signal: controller.signal }
+        );
+      } else {
+        const form = new FormData();
+        form.append('file', item.file, item.name);
+        response = await api.post('/files', form, {
+          signal: controller.signal,
+          timeout: 0,
+          onUploadProgress: (event) => {
+            if (!event.total) return;
+            const progress = Math.min(99, Math.round((event.loaded / event.total) * 100));
+            setItems((previous) =>
+              previous.map((entry) => (entry.id === item.id ? { ...entry, progress } : entry))
+            );
+          },
+        });
+      }
       setItems((previous) =>
         previous.map((entry) =>
           entry.id === item.id

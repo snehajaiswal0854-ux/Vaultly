@@ -10,6 +10,10 @@ const {
   findOwnedTrashedFile,
   uniqueFileName,
   releaseStorage,
+  claimFileForPurge,
+  releasePurgeClaim,
+  runWithTransaction,
+  PURGE_CLAIM_TTL_MS,
 } = require('../services/file.service');
 
 const listTrash = asyncHandler(async (req, res) => {
@@ -22,52 +26,77 @@ const listTrash = asyncHandler(async (req, res) => {
 
 const restoreFile = asyncHandler(async (req, res) => {
   const file = await findOwnedTrashedFile(req.user._id, req.params.id);
+  const staleBefore = new Date(Date.now() - PURGE_CLAIM_TTL_MS);
   const restoredName = await uniqueFileName(req.user._id, file.name, file._id);
 
-  file.name = restoredName;
-  file.isDeleted = false;
-  file.deletedAt = null;
-  try {
-    await file.save();
-  } catch (error) {
-    if (error.code === 11000) {
-      throw new ApiError(409, 'A file with this name was just uploaded. Try restoring again.', 'NAME_CONFLICT');
-    }
-    throw error;
+  const restored = await File.findOneAndUpdate(
+    {
+      _id: file._id,
+      owner: req.user._id,
+      isDeleted: true,
+      $or: [{ purgeClaimedAt: null }, { purgeClaimedAt: { $lt: staleBefore } }],
+    },
+    { $set: { name: restoredName, isDeleted: false, deletedAt: null, purgeClaimedAt: null } },
+    { new: true }
+  );
+
+  if (!restored) {
+    throw new ApiError(409, 'This item is being permanently deleted. Try again in a moment.', 'FILE_PURGE_IN_PROGRESS');
   }
 
   await logActivity({
     owner: req.user._id,
     type: 'file_restored',
-    message: `Restored “${file.name}” from trash.`,
-    file: file._id,
-    fileName: file.name,
+    message: `Restored “${restored.name}” from trash.`,
+    file: restored._id,
+    fileName: restored.name,
   });
 
-  res.json({ message: `“${file.name}” was restored to your files.`, file: serializeFile(file) });
+  res.json({ message: `“${restored.name}” was restored to your files.`, file: serializeFile(restored) });
 });
 
 const deleteForever = asyncHandler(async (req, res) => {
   const file = await findOwnedTrashedFile(req.user._id, req.params.id);
 
-  // Remove the stored object first. If that fails, the record stays so the user can retry.
-  await deleteStored(file.storage);
-  const result = await File.deleteOne({ _id: file._id, owner: req.user._id, isDeleted: true });
-  if (result.deletedCount !== 1) {
-    throw new ApiError(404, 'This item is no longer in your trash.', 'FILE_NOT_FOUND');
+  const claimed = await claimFileForPurge(file._id, req.user._id);
+  if (!claimed) {
+    throw new ApiError(409, 'This item is already being permanently deleted.', 'DELETE_IN_PROGRESS');
   }
-  await releaseStorage(req.user._id, file.size);
 
-  await logActivity({
-    owner: req.user._id,
-    type: 'file_purged',
-    message: `Permanently deleted “${file.name}”.`,
-    file: file._id,
-    fileName: file.name,
-    meta: { freedBytes: file.size },
-  });
+  try {
+    await deleteStored(file.storage);
 
-  res.json({ message: `“${file.name}” was permanently deleted.`, freedBytes: file.size });
+    const { result } = await runWithTransaction(async (session) => {
+      const opts = session ? { session } : {};
+      const deleted = await File.deleteOne(
+        { _id: file._id, owner: req.user._id, isDeleted: true, purgeClaimedAt: claimed.purgeClaimedAt },
+        opts
+      );
+      if (deleted.deletedCount === 1) {
+        await releaseStorage(req.user._id, file.size, opts);
+      }
+      return deleted;
+    });
+
+    if (result.deletedCount !== 1) {
+      await releasePurgeClaim(file._id).catch(() => {});
+      throw new ApiError(404, 'This item is no longer in your trash.', 'FILE_NOT_FOUND');
+    }
+
+    await logActivity({
+      owner: req.user._id,
+      type: 'file_purged',
+      message: `Permanently deleted “${file.name}”.`,
+      file: file._id,
+      fileName: file.name,
+      meta: { freedBytes: file.size },
+    });
+
+    res.json({ message: `“${file.name}” was permanently deleted.`, freedBytes: file.size });
+  } catch (error) {
+    await releasePurgeClaim(file._id).catch(() => {});
+    throw error;
+  }
 });
 
 const emptyTrash = asyncHandler(async (req, res) => {
@@ -82,16 +111,36 @@ const emptyTrash = asyncHandler(async (req, res) => {
   let failed = 0;
 
   for (const file of files) {
+    const claimed = await claimFileForPurge(file._id, req.user._id);
+    if (!claimed) {
+      failed += 1;
+      continue;
+    }
+
     try {
       await deleteStored(file.storage);
-      const result = await File.deleteOne({ _id: file._id, owner: req.user._id, isDeleted: true });
+
+      const { result } = await runWithTransaction(async (session) => {
+        const opts = session ? { session } : {};
+        const deletedResult = await File.deleteOne(
+          { _id: file._id, owner: req.user._id, isDeleted: true, purgeClaimedAt: claimed.purgeClaimedAt },
+          opts
+        );
+        if (deletedResult.deletedCount === 1) {
+          await releaseStorage(req.user._id, file.size, opts);
+        }
+        return deletedResult;
+      });
+
       if (result.deletedCount === 1) {
-        await releaseStorage(req.user._id, file.size);
         deleted += 1;
         freedBytes += file.size;
+      } else {
+        await releasePurgeClaim(file._id).catch(() => {});
       }
     } catch (error) {
       failed += 1;
+      await releasePurgeClaim(file._id).catch(() => {});
       console.error(`[trash] Could not permanently delete ${file._id}: ${error.message}`);
     }
   }
