@@ -1,0 +1,46 @@
+{
+  "name": "vaultly-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Vaultly API — authentication, files, sharing and storage",
+  "main": "src/index.js",
+  "scripts": {
+    "dev": "nodemon src/index.js",
+    "start": "node src/index.js"
+  },
+  "nodemonConfig": {
+    "watch": [
+      "src"
+    ],
+    "ext": "js,mjs,cjs,json",
+    "ignore": [
+      "node_modules/**",
+      "storage/**",
+      "logs/**",
+      "**/*.log",
+      "**/*.tmp",
+      "dist/**",
+      "coverage/**",
+      ".data/**"
+    ]
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cloudinary": "^2.12.1",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^4.22.3",
+    "express-rate-limit": "^8.7.6",
+    "file-type": "^21.3.4",
+    "helmet": "^9.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "mongodb-memory-server": "^12.1.0",
+    "mongoose": "^8.24.15",
+    "multer": "^2.5.0",
+    "nodemailer": "^11.1.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14"
+  }
+}
