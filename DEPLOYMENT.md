@@ -21,7 +21,7 @@ Never commit `.env` files or secret values.
 - Install command: `npm install`
 - Build command: (none)
 - Output directory: (none)
-- Node.js version: 20.x
+- Node.js version: 26.x
 - Configuration file: `server/vercel.json`
 
 The file `server/vercel.json` routes every request to `server/api/index.js`, sets a 60-second maximum duration and 1024 MB memory for the function, and schedules the daily cleanup cron.
