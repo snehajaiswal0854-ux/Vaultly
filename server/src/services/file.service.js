@@ -5,6 +5,7 @@ const File = require('../models/File');
 const User = require('../models/User');
 const ShareLink = require('../models/ShareLink');
 const config = require('../config/env');
+const { previewKindForFile } = require('../config/fileTypes');
 const { ApiError } = require('../utils/ApiError');
 const { cleanFileName, withSuffix } = require('../utils/fileNames');
 const { storageLocationLabel } = require('./storage.service');
@@ -40,7 +41,7 @@ function serializeFile(file) {
     typeLabel: file.typeLabel,
     mime: file.mime,
     extension: file.extension,
-    previewKind: file.previewKind || null,
+    previewKind: previewKindForFile(file),
     size: file.size,
     downloads: file.downloads || 0,
     storageLocation: storageLocationLabel(file.storage?.provider),

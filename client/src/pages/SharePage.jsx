@@ -12,6 +12,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { API_BASE, api, getErrorMessage } from '../lib/api';
+import { DOCX_PREVIEW_MAX_BYTES, convertDocxToHtml } from '../lib/docx';
 import { saveBlob } from '../lib/download';
 import { formatBytes, formatDateTime, formatNumber } from '../lib/format';
 import { FileTypeIcon } from '../components/FileTypeIcon';
@@ -112,6 +113,7 @@ export default function SharePage() {
   const [previewStatus, setPreviewStatus] = useState('idle');
   const [previewUrl, setPreviewUrl] = useState(null);
   const [previewText, setPreviewText] = useState('');
+  const [previewHtml, setPreviewHtml] = useState('');
   const [previewTruncated, setPreviewTruncated] = useState(false);
   const [previewError, setPreviewError] = useState('');
 
@@ -129,6 +131,7 @@ export default function SharePage() {
     setPreviewStatus('idle');
     setPreviewUrl(null);
     setPreviewText('');
+    setPreviewHtml('');
     setPreviewTruncated(false);
     setPreviewError('');
     autoVerifyRef.current = false;
@@ -193,6 +196,7 @@ export default function SharePage() {
     const kind = meta.file.previewKind;
     setPreviewUrl(null);
     setPreviewText('');
+    setPreviewHtml('');
     setPreviewTruncated(false);
     setPreviewError('');
 
@@ -217,6 +221,19 @@ export default function SharePage() {
           if (!active) return;
           setPreviewText(text);
           setPreviewTruncated(meta.file.size > TEXT_PREVIEW_BYTES);
+          setPreviewStatus('ready');
+        } else if (kind === 'docx') {
+          if (meta.file.size > DOCX_PREVIEW_MAX_BYTES) {
+            throw new Error('This document is too large to preview here. Download it to open it in Word.');
+          }
+          const response = await fetch(url);
+          if (!response.ok) throw new Error(await responseMessage(response, 'The preview could not be loaded.'));
+          const html = await convertDocxToHtml(await response.arrayBuffer());
+          if (!active) return;
+          if (!html.trim()) {
+            throw new Error('This document has no content that Vaultly can show. Download it to view it.');
+          }
+          setPreviewHtml(html);
           setPreviewStatus('ready');
         } else {
           const response = await fetch(url);
@@ -520,6 +537,12 @@ export default function SharePage() {
                   <audio controls src={previewUrl} className="w-full">
                     Your browser cannot play this audio file.
                   </audio>
+                </div>
+              ) : null}
+
+              {previewStatus === 'ready' && kind === 'docx' ? (
+                <div className="max-h-[56vh] min-h-[240px] w-full overflow-auto bg-white p-5 sm:p-7">
+                  <div className="docx-preview mx-auto max-w-[760px]" dangerouslySetInnerHTML={{ __html: previewHtml }} />
                 </div>
               ) : null}
 

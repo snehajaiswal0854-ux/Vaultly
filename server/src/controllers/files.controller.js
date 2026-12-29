@@ -2,7 +2,7 @@
 
 const crypto = require('crypto');
 const cloudinary = require('cloudinary').v2;
-const { EXTENSION_INDEX } = require('../config/fileTypes');
+const { EXTENSION_INDEX, previewKindForFile } = require('../config/fileTypes');
 const File = require('../models/File');
 const ShareLink = require('../models/ShareLink');
 const User = require('../models/User');
@@ -11,7 +11,7 @@ const { ApiError, asyncHandler } = require('../utils/ApiError');
 const { parse } = require('../utils/validate');
 const { validateUpload } = require('../utils/fileValidation');
 const { cleanFileName, splitName } = require('../utils/fileNames');
-const { uploadBuffer, deleteStored, streamStoredFile } = require('../services/storage.service');
+const { uploadBuffer, deleteStored, cloudinarySignedUrl, streamStoredFile } = require('../services/storage.service');
 const { logActivity } = require('../services/activity.service');
 const {
   uniqueFileName,
@@ -171,7 +171,7 @@ const downloadFile = asyncHandler(async (req, res) => {
 
 const previewFile = asyncHandler(async (req, res) => {
   const file = await findOwnedActiveFile(req.user._id, req.params.id);
-  if (!file.previewKind) {
+  if (!previewKindForFile(file)) {
     throw new ApiError(415, 'Preview is not available for this file type. Download it to open it.', 'PREVIEW_NOT_SUPPORTED');
   }
   await streamStoredFile(res, file, { inline: true, rangeHeader: req.headers.range });
@@ -403,11 +403,10 @@ const uploadFinalize = asyncHandler(async (req, res) => {
     throw new ApiError(413, 'This file is larger than the allowed limit.', 'FILE_TOO_LARGE');
   }
 
-  const signedUrl = cloudinary.url(publicId, {
-    type: 'authenticated',
-    resource_type: actualResourceType,
-    sign_url: true,
-    secure: true,
+  const signedUrl = cloudinarySignedUrl({
+    key: publicId,
+    resourceType: actualResourceType,
+    format: resource.format || extension,
   });
 
   let response;

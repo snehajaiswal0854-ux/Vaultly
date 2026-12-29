@@ -1,6 +1,7 @@
 'use strict';
 
 const config = require('../config/env');
+const { previewKindForFile } = require('../config/fileTypes');
 const ShareLink = require('../models/ShareLink');
 const File = require('../models/File');
 const { ApiError } = require('../utils/ApiError');
@@ -57,7 +58,7 @@ function serializeShare(share, file) {
     fileType: file ? file.type : null,
     fileTypeLabel: file ? file.typeLabel : null,
     fileSize: file ? file.size : null,
-    filePreviewKind: file ? file.previewKind || null : null,
+    filePreviewKind: file ? previewKindForFile(file) : null,
     fileExtension: file ? file.extension : null,
     status: shareStatus(share, file),
     passwordProtected: Boolean(share.passwordProtected),

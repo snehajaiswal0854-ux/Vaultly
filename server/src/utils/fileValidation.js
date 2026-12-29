@@ -3,7 +3,7 @@
 const path = require('path');
 const { TextDecoder } = require('util');
 const { ApiError } = require('./ApiError');
-const { EXTENSION_INDEX } = require('../config/fileTypes');
+const { EXTENSION_INDEX, previewKindForExtension } = require('../config/fileTypes');
 const { cleanFileName, splitName } = require('./fileNames');
 const { sha256 } = require('./tokens');
 
@@ -110,7 +110,7 @@ async function validateUpload({ buffer, originalName, declaredMime }) {
     rawExtension,
     type: type.key,
     typeLabel: type.label,
-    previewKind: type.previewKind,
+    previewKind: previewKindForExtension(extension),
     mime: canonicalMime,
     size: buffer.length,
     checksum: sha256(buffer),

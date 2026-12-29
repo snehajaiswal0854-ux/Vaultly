@@ -2,6 +2,7 @@
 
 const bcrypt = require('bcryptjs');
 const config = require('../config/env');
+const { previewKindForFile } = require('../config/fileTypes');
 const File = require('../models/File');
 const ShareLink = require('../models/ShareLink');
 const User = require('../models/User');
@@ -40,7 +41,7 @@ const getShareMeta = asyncHandler(async (req, res) => {
         typeLabel: file.typeLabel,
         mime: file.mime,
         extension: file.extension,
-        previewKind: file.previewKind || null,
+        previewKind: previewKindForFile(file),
       },
     },
   });
@@ -89,7 +90,7 @@ const downloadSharedFile = asyncHandler(async (req, res) => {
 
 const previewSharedFile = asyncHandler(async (req, res) => {
   const { file } = await authorizeShareAccess(req.params.token, req.query.grant);
-  if (!file.previewKind) {
+  if (!previewKindForFile(file)) {
     throw new ApiError(415, 'Preview is not available for this file type.', 'PREVIEW_NOT_SUPPORTED');
   }
   await streamStoredFile(res, file, { inline: true, rangeHeader: req.headers.range });

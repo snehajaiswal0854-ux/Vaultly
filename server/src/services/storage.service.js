@@ -111,8 +111,13 @@ function cloudinarySignedUrl(storage) {
     sign_url: true,
     secure: true,
   };
-  if (storage.format) options.format = storage.format;
-  return cloudinary.url(storage.key, options);
+  const key = String(storage.key || '');
+  const format = String(storage.format || '').toLowerCase();
+  // Raw Cloudinary assets can already include the extension in the public id. Adding the format
+  // again creates a URL such as "file.docx.docx", which Cloudinary answers with 404.
+  const keyAlreadyHasFormat = Boolean(format) && key.toLowerCase().endsWith(`.${format}`);
+  if (format && !keyAlreadyHasFormat) options.format = storage.format;
+  return cloudinary.url(key, options);
 }
 
 function parseRange(rangeHeader, size) {
@@ -268,4 +273,4 @@ function storageLocationLabel(provider) {
   return provider === 'cloudinary' ? 'Cloudinary private storage' : 'Local private storage';
 }
 
-module.exports = { uploadBuffer, deleteStored, streamStoredFile, storageLocationLabel };
+module.exports = { uploadBuffer, deleteStored, cloudinarySignedUrl, streamStoredFile, storageLocationLabel };

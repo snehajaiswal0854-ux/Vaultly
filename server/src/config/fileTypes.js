@@ -19,11 +19,12 @@ const FILE_TYPES = [
     previewKind: null,
     detected: ['cfb', 'docx'],
     variants: [
-      { extensions: ['doc'], mimes: ['application/msword'], detected: ['cfb'] },
+      { extensions: ['doc'], mimes: ['application/msword'], detected: ['cfb'], previewKind: null },
       {
         extensions: ['docx'],
         mimes: ['application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
         detected: ['docx'],
+        previewKind: 'docx',
       },
     ],
   },
@@ -117,6 +118,22 @@ for (const type of FILE_TYPES) {
 
 const ALLOWED_EXTENSIONS = [...EXTENSION_INDEX.keys()].sort();
 
+/** Preview kind for a stored extension. Variant settings override the type setting. */
+function previewKindForExtension(extension) {
+  const normalized = String(extension || '').toLowerCase();
+  const entry = EXTENSION_INDEX.get(normalized === 'jpeg' ? 'jpg' : normalized);
+  if (!entry) return null;
+  if (entry.variant && entry.variant.previewKind !== undefined) return entry.variant.previewKind;
+  return entry.type.previewKind || null;
+}
+
+/** Preview kind for a file record. Old records without a stored value fall back to the extension. */
+function previewKindForFile(file) {
+  if (!file) return null;
+  if (file.previewKind) return file.previewKind;
+  return previewKindForExtension(file.extension);
+}
+
 const FILTER_TYPES = ['all', ...FILE_TYPES.map((type) => type.key)];
 
 const SHARE_STATUSES = ['active', 'expired', 'revoked', 'unavailable'];
@@ -126,6 +143,8 @@ module.exports = {
   FILE_TYPE_BY_KEY,
   EXTENSION_INDEX,
   ALLOWED_EXTENSIONS,
+  previewKindForExtension,
+  previewKindForFile,
   FILTER_TYPES,
   SHARE_STATUSES,
 };

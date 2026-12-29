@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, Download, Pencil, Share2, Trash2 } from 'lucide-react';
 import { api, getErrorMessage } from '../lib/api';
+import { DOCX_PREVIEW_MAX_BYTES, convertDocxToHtml } from '../lib/docx';
 import { formatBytes, formatDateTime, formatNumber } from '../lib/format';
 import { FileTypeIcon } from './FileTypeIcon';
 import { Button, Modal, Spinner } from './ui';
@@ -12,6 +13,7 @@ export function FilePreviewModal({ file, open, onClose, onDownload, onShare, onR
   const [error, setError] = useState('');
   const [mediaUrl, setMediaUrl] = useState(null);
   const [text, setText] = useState('');
+  const [docxHtml, setDocxHtml] = useState('');
   const [truncated, setTruncated] = useState(false);
 
   useEffect(() => {
@@ -22,6 +24,7 @@ export function FilePreviewModal({ file, open, onClose, onDownload, onShare, onR
     setError('');
     setMediaUrl(null);
     setText('');
+    setDocxHtml('');
     setTruncated(false);
 
     if (!file.previewKind) {
@@ -43,6 +46,24 @@ export function FilePreviewModal({ file, open, onClose, onDownload, onShare, onR
           setText(typeof response.data === 'string' ? response.data : String(response.data ?? ''));
           setTruncated(file.size > TEXT_PREVIEW_BYTES);
           setStatus('ready');
+        } else if (file.previewKind === 'docx') {
+          if (file.size > DOCX_PREVIEW_MAX_BYTES) {
+            if (!active) return;
+            setError('This document is too large to preview here. Download it to open it in Word.');
+            setStatus('error');
+            return;
+          }
+          const response = await api.get(`/files/${file.id}/preview`, { responseType: 'blob' });
+          if (!active) return;
+          const html = await convertDocxToHtml(await response.data.arrayBuffer());
+          if (!active) return;
+          if (!html.trim()) {
+            setError('This document has no content that Vaultly can show. Download it to view it.');
+            setStatus('error');
+            return;
+          }
+          setDocxHtml(html);
+          setStatus('ready');
         } else {
           const response = await api.get(`/files/${file.id}/preview`, { responseType: 'blob' });
           objectUrl = URL.createObjectURL(response.data);
@@ -55,7 +76,16 @@ export function FilePreviewModal({ file, open, onClose, onDownload, onShare, onR
         }
       } catch (requestError) {
         if (!active) return;
-        setError(getErrorMessage(requestError, 'The preview could not be loaded.'));
+        let blobMessage = '';
+        if (requestError?.response?.data instanceof Blob) {
+          try {
+            const parsed = JSON.parse(await requestError.response.data.text());
+            blobMessage = parsed?.message || '';
+          } catch {
+            /* keep the original error */
+          }
+        }
+        setError(blobMessage || requestError?.message || getErrorMessage(requestError, 'The preview could not be loaded.'));
         setStatus('error');
       }
     })();
@@ -128,6 +158,12 @@ export function FilePreviewModal({ file, open, onClose, onDownload, onShare, onR
               <audio controls src={mediaUrl} className="w-full">
                 Your browser cannot play this audio file.
               </audio>
+            </div>
+          ) : null}
+
+          {status === 'ready' && kind === 'docx' ? (
+            <div className="h-[55vh] min-h-[320px] w-full overflow-auto bg-white p-5 sm:p-7">
+              <div className="docx-preview mx-auto max-w-[760px]" dangerouslySetInnerHTML={{ __html: docxHtml }} />
             </div>
           ) : null}
 

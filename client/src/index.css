@@ -177,6 +177,76 @@
   .menu-item {
     @apply flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-ink/80 transition-colors hover:bg-paper hover:text-ink;
   }
+
+  .docx-preview {
+    @apply break-words text-[13.5px] leading-relaxed text-ink;
+  }
+
+  .docx-preview h1,
+  .docx-preview h2,
+  .docx-preview h3,
+  .docx-preview h4,
+  .docx-preview h5,
+  .docx-preview h6 {
+    @apply mt-5 mb-2 font-extrabold leading-tight tracking-[-0.02em] text-ink first:mt-0;
+  }
+
+  .docx-preview h1 { @apply text-[24px]; }
+  .docx-preview h2 { @apply text-[20px]; }
+  .docx-preview h3 { @apply text-[17px]; }
+  .docx-preview h4,
+  .docx-preview h5,
+  .docx-preview h6 { @apply text-[15px]; }
+
+  .docx-preview p {
+    @apply my-2.5;
+  }
+
+  .docx-preview ul,
+  .docx-preview ol {
+    @apply my-2.5 pl-6;
+  }
+
+  .docx-preview ul { list-style-type: disc; }
+  .docx-preview ol { list-style-type: decimal; }
+
+  .docx-preview li {
+    @apply my-1;
+  }
+
+  .docx-preview table {
+    @apply my-4 w-full border-collapse text-[12.5px];
+  }
+
+  .docx-preview th,
+  .docx-preview td {
+    @apply border border-line px-2.5 py-2 text-left align-top;
+  }
+
+  .docx-preview th {
+    @apply bg-[#fbfaf7] font-bold;
+  }
+
+  .docx-preview img {
+    @apply my-3 h-auto max-w-full rounded-[10px];
+  }
+
+  .docx-preview a {
+    @apply font-semibold text-brand underline underline-offset-2;
+  }
+
+  .docx-preview blockquote {
+    @apply my-3 border-l-2 border-line-dark pl-4 text-muted;
+  }
+
+  .docx-preview hr {
+    @apply my-5 border-line;
+  }
+
+  .docx-preview strong,
+  .docx-preview b {
+    @apply font-bold;
+  }
 }
 
 @layer utilities {
