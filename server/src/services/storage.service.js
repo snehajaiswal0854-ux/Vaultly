@@ -155,6 +155,66 @@ function setDeliveryHeaders(res, file, { status, contentLength, contentRange, in
 }
 
 /**
+ * Stream a byte range from an upstream body when the storage provider ignored the Range header.
+ * Stops reading upstream as soon as the requested bytes were sent.
+ */
+async function pipeRangeSlice(res, upstreamBody, start, end) {
+  const reader = upstreamBody.getReader();
+  const total = end - start + 1;
+  let offset = 0;
+  let written = 0;
+  let clientClosed = false;
+  const onClose = () => {
+    clientClosed = true;
+  };
+  res.on('close', onClose);
+
+  try {
+    while (written < total && !clientClosed) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+      const chunkStart = offset;
+      offset += chunk.length;
+      if (offset <= start) continue;
+      const from = Math.max(0, start - chunkStart);
+      const take = Math.min(chunk.length - from, total - written);
+      if (take <= 0) continue;
+      written += take;
+      if (!res.write(chunk.subarray(from, from + take))) {
+        await new Promise((resolve) => res.once('drain', resolve));
+      }
+    }
+  } catch (error) {
+    console.error('[storage] Cloudinary stream failed:', error.message);
+    if (!res.writableEnded) res.destroy(error);
+    return false;
+  } finally {
+    res.off('close', onClose);
+    reader.cancel().catch(() => {});
+  }
+
+  if (clientClosed) return false;
+  if (written < total) {
+    res.destroy(new Error('The stored file ended before the requested range.'));
+    return false;
+  }
+
+  return new Promise((resolve) => {
+    const finish = (value) => {
+      res.off('finish', onFinish);
+      res.off('close', onDone);
+      resolve(value);
+    };
+    const onFinish = () => finish(true);
+    const onDone = () => finish(false);
+    res.on('finish', onFinish);
+    res.on('close', onDone);
+    res.end();
+  });
+}
+
+/**
  * Stream a stored file through the API, with Range support for audio, video and PDF previews.
  * Resolves true when the response finished, false when the client closed early.
  */
@@ -228,9 +288,30 @@ async function streamStoredFile(res, file, { inline = false, rangeHeader } = {})
     throw new ApiError(502, 'Cloud storage is temporarily unavailable. Please try again.', 'STORAGE_UNAVAILABLE');
   }
 
+  if (upstream.status === 401) {
+    console.error('[storage] Cloudinary delivery denied:', upstream.headers.get('x-cld-error') || 'unknown');
+    throw new ApiError(
+      502,
+      'Cloud storage blocks PDF and ZIP delivery. In Cloudinary Settings > Security, turn on "Allow delivery of PDF and ZIP files", then try again.',
+      'STORAGE_DELIVERY_BLOCKED'
+    );
+  }
+
   if (![200, 206].includes(upstream.status) || !upstream.body) {
     console.error('[storage] Cloudinary returned an unexpected status:', upstream.status);
     throw new ApiError(502, 'Cloud storage could not deliver this file. Please try again.', 'STORAGE_UNAVAILABLE');
+  }
+
+  // Cloudinary ignores the Range header for raw assets and sends the whole body with 200.
+  // Slice the requested bytes here so text previews stay small and 206 responses are accurate.
+  if (range && upstream.status === 200) {
+    setDeliveryHeaders(res, file, {
+      status: 206,
+      contentLength: range.end - range.start + 1,
+      contentRange: `bytes ${range.start}-${range.end}/${size}`,
+      inline,
+    });
+    return pipeRangeSlice(res, upstream.body, range.start, range.end);
   }
 
   const usePartial = Boolean(range) && upstream.status === 206;

@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Check, Clock3, Copy, Link2, Lock, Mail, ShieldCheck } from 'lucide-react';
+import { Check, Clock3, Copy, Link2, Lock, ShieldCheck } from 'lucide-react';
 import { api, getErrorMessage } from '../lib/api';
 import { copyToClipboard, getShareUrl } from '../lib/download';
 import { cx, defaultCustomExpiry, formatBytes, formatExpiry } from '../lib/format';
 import { notifyFilesChanged } from '../lib/hooks';
-import { useConfig } from '../context/ConfigContext';
 import { FileTypeIcon } from './FileTypeIcon';
 import { Button, Field, InlineAlert, Input, Modal, PasswordInput, Toggle } from './ui';
 
@@ -18,21 +17,15 @@ const EXPIRY_OPTIONS = [
   { value: 'custom', label: 'Custom' },
 ];
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 export function ShareModal({ file, open, onClose }) {
-  const { config } = useConfig();
   const [step, setStep] = useState('form');
   const [expiresIn, setExpiresIn] = useState('7d');
   const [customExpiry, setCustomExpiry] = useState(defaultCustomExpiry(2));
   const [protect, setProtect] = useState(false);
   const [password, setPassword] = useState('');
-  const [email, setEmail] = useState('');
-  const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [created, setCreated] = useState(null);
-  const [emailResult, setEmailResult] = useState(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -42,12 +35,9 @@ export function ShareModal({ file, open, onClose }) {
       setCustomExpiry(defaultCustomExpiry(2));
       setProtect(false);
       setPassword('');
-      setEmail('');
-      setMessage('');
       setError('');
       setSubmitting(false);
       setCreated(null);
-      setEmailResult(null);
       setCopied(false);
     }
   }, [open, file?.id]);
@@ -59,9 +49,9 @@ export function ShareModal({ file, open, onClose }) {
     const ok = await copyToClipboard(getShareUrl(created));
     if (ok) {
       setCopied(true);
-      toast.success('Link copied to clipboard.');
+      toast.success('Link copied successfully.');
     } else {
-      toast.error('Could not copy automatically. Select the link and copy it.');
+      toast.error('Could not copy the link. Select the link and copy it manually.');
     }
   }
 
@@ -88,27 +78,17 @@ export function ShareModal({ file, open, onClose }) {
       return;
     }
 
-    const trimmedEmail = email.trim();
-    if (config.emailConfigured && trimmedEmail && !EMAIL_PATTERN.test(trimmedEmail)) {
-      setError('Enter a valid email address for the recipient, or leave it empty.');
-      return;
-    }
-
     const body = {
       fileId: file.id,
       expiresIn,
       ...(expiresAt ? { expiresAt } : {}),
       ...(protect ? { password } : {}),
-      ...(config.emailConfigured && trimmedEmail
-        ? { recipientEmail: trimmedEmail, message: message.trim() || undefined }
-        : {}),
     };
 
     setSubmitting(true);
     try {
       const response = await api.post('/shares', body);
       setCreated(response.data.share);
-      setEmailResult(response.data.email || null);
       setStep('created');
       toast.success('Share link created.');
       notifyFilesChanged();
@@ -207,16 +187,6 @@ export function ShareModal({ file, open, onClose }) {
             </div>
           </div>
 
-          {emailResult ? (
-            <InlineAlert tone={emailResult.delivered ? 'success' : 'warning'}>
-              {emailResult.delivered
-                ? `The link was emailed to ${email.trim()}.`
-                : emailResult.reason === 'not_configured'
-                  ? 'The link was created, but email delivery is not configured on this server. Copy the link and share it directly.'
-                  : 'The link was created, but the email could not be sent. Copy the link and share it directly.'}
-            </InlineAlert>
-          ) : null}
-
           {created.passwordProtected ? (
             <p className="flex items-start gap-2 text-[12.5px] leading-relaxed text-muted">
               <ShieldCheck size={15} className="mt-0.5 shrink-0 text-brand" aria-hidden="true" />
@@ -299,44 +269,6 @@ export function ShareModal({ file, open, onClose }) {
                 />
               </Field>
             ) : null}
-          </div>
-
-          <div className="rounded-[16px] border border-line p-4">
-            <div className="flex items-center gap-2">
-              <Mail size={16} className="text-brand" aria-hidden="true" />
-              <p className="text-sm font-bold text-ink">
-                Send by email <span className="font-medium text-muted">(optional)</span>
-              </p>
-            </div>
-            {config.emailConfigured ? (
-              <div className="mt-3.5 space-y-3.5">
-                <Field label="Recipient email" htmlFor="share-recipient-email">
-                  <Input
-                    id="share-recipient-email"
-                    type="email"
-                    value={email}
-                    onChange={(event) => setEmail(event.target.value)}
-                    placeholder="name@example.com"
-                    autoComplete="off"
-                  />
-                </Field>
-                <Field label="Short message" htmlFor="share-message" hint="Optional. Do not include the password in this message.">
-                  <textarea
-                    id="share-message"
-                    value={message}
-                    onChange={(event) => setMessage(event.target.value)}
-                    maxLength={500}
-                    rows={3}
-                    placeholder="Thought you might need this."
-                    className="w-full resize-y rounded-[13px] border border-line-dark bg-white px-3.5 py-2.5 text-sm font-medium text-ink transition-shadow placeholder:font-normal placeholder:text-muted/65 focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/10"
-                  />
-                </Field>
-              </div>
-            ) : (
-              <InlineAlert tone="info" className="mt-3">
-                Email delivery is not configured on this server. Create the link, then copy it to share directly.
-              </InlineAlert>
-            )}
           </div>
 
           <p className="flex items-start gap-2 text-[12.5px] leading-relaxed text-muted">

@@ -46,4 +46,4 @@ export const SORT_OPTIONS = [
   { value: 'size:asc', label: 'Smallest first' },
 ];
 
-export const ALLOWED_EXTENSIONS_TEXT = 'PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, JPG, PNG, GIF, WEBP, ZIP, TXT, CSV, JSON, MD, MP4, MP3, WAV';
+export const ALLOWED_EXTENSIONS_TEXT = 'PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, JPG, JPEG, PNG, GIF, WEBP, ZIP, TXT, CSV, JSON, MD, MP4, MP3, WAV';

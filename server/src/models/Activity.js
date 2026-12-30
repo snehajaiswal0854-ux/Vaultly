@@ -9,6 +9,7 @@ const ACTIVITY_TYPES = [
   'share_created',
   'share_updated',
   'share_revoked',
+  'share_deleted',
   'share_sent',
   'file_renamed',
   'file_deleted',

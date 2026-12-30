@@ -65,7 +65,7 @@ export function FilePreviewModal({ file, open, onClose, onDownload, onShare, onR
           setDocxHtml(html);
           setStatus('ready');
         } else {
-          const response = await api.get(`/files/${file.id}/preview`, { responseType: 'blob' });
+          const response = await api.get(`/files/${file.id}/preview`, { responseType: 'blob', timeout: 0 });
           objectUrl = URL.createObjectURL(response.data);
           if (!active) {
             URL.revokeObjectURL(objectUrl);

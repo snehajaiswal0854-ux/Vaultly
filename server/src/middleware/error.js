@@ -50,7 +50,11 @@ function errorHandler(err, req, res, next) {
     console.error(`[error] ${req.method} ${req.originalUrl}:`, err);
   }
 
-  const safeMessage = status >= 500 && config.isProduction ? 'Something went wrong on our side. Please try again.' : message;
+  // ApiError messages are written for users, so keep them even in production. Unexpected 5xx errors stay masked.
+  const safeMessage =
+    status >= 500 && config.isProduction && !(err instanceof ApiError)
+      ? 'Something went wrong on our side. Please try again.'
+      : message;
   const payload = { message: safeMessage, code };
   if (details) payload.details = details;
 

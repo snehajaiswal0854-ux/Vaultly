@@ -32,9 +32,12 @@ export async function downloadOwnedFile(file) {
 }
 
 export async function copyToClipboard(text) {
+  const value = String(text || '');
+  if (!value) return false;
+
   try {
     if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(value);
       return true;
     }
   } catch {
@@ -43,12 +46,16 @@ export async function copyToClipboard(text) {
 
   try {
     const area = document.createElement('textarea');
-    area.value = text;
+    area.value = value;
     area.setAttribute('readonly', '');
     area.style.position = 'fixed';
+    area.style.top = '0';
     area.style.left = '-9999px';
+    area.style.fontSize = '16px';
     document.body.appendChild(area);
+    area.focus({ preventScroll: true });
     area.select();
+    area.setSelectionRange(0, value.length);
     const ok = document.execCommand('copy');
     area.remove();
     return ok;
@@ -57,6 +64,8 @@ export async function copyToClipboard(text) {
   }
 }
 
+/** Use the canonical public share URL from the API when present, so copied links open in any browser. */
 export function getShareUrl(share) {
-  return `${window.location.origin}/share/${share.token}`;
+  if (share?.url) return share.url;
+  return `${window.location.origin}/share/${share?.token || ''}`;
 }

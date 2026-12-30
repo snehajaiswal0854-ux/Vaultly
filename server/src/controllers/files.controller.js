@@ -417,6 +417,17 @@ const uploadFinalize = asyncHandler(async (req, res) => {
     throw new ApiError(502, 'Cloud storage is temporarily unavailable. Please try again.', 'STORAGE_UNAVAILABLE');
   }
 
+  if (response.status === 401) {
+    // Free Cloudinary accounts block PDF and ZIP delivery until that option is enabled in Security settings.
+    // The upload itself succeeds, but the file cannot be read back for validation until delivery is allowed.
+    await cloudinary.uploader.destroy(publicId, { resource_type: actualResourceType, type: 'authenticated' }).catch(() => {});
+    throw new ApiError(
+      502,
+      'Cloud storage blocks PDF and ZIP delivery. In Cloudinary Settings > Security, turn on "Allow delivery of PDF and ZIP files", then upload again.',
+      'STORAGE_DELIVERY_BLOCKED'
+    );
+  }
+
   if (!response.ok || !response.body) {
     await cloudinary.uploader.destroy(publicId, { resource_type: actualResourceType, type: 'authenticated' }).catch(() => {});
     throw new ApiError(502, 'Cloud storage could not deliver this file. Please try again.', 'STORAGE_UNAVAILABLE');
@@ -483,30 +494,46 @@ const uploadFinalize = asyncHandler(async (req, res) => {
     }
     reserved = true;
 
-    const desiredName = await uniqueFileName(req.user._id, safeName);
-    fileDoc = await File.create({
-      owner: req.user._id,
-      name: desiredName,
-      originalName: meta.originalName,
-      type: meta.type,
-      typeLabel: meta.typeLabel,
-      mime: meta.mime,
-      extension: meta.extension,
-      previewKind: meta.previewKind,
-      size: meta.size,
-      checksum: meta.checksum,
-      storage: stored,
-    });
-  } catch (error) {
-    if (error && error.code === 11000) {
-      const already = await File.findOne({ 'storage.provider': 'cloudinary', 'storage.key': publicId });
-      if (already) {
-        if (reserved) await releaseStorage(req.user._id, size).catch(() => {});
-        throw new ApiError(409, 'This upload has already been finalized.', 'UPLOAD_ALREADY_FINALIZED');
+    let desiredName = await uniqueFileName(req.user._id, safeName);
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        fileDoc = await File.create({
+          owner: req.user._id,
+          name: desiredName,
+          originalName: meta.originalName,
+          type: meta.type,
+          typeLabel: meta.typeLabel,
+          mime: meta.mime,
+          extension: meta.extension,
+          previewKind: meta.previewKind,
+          size: meta.size,
+          checksum: meta.checksum,
+          storage: stored,
+        });
+        break;
+      } catch (error) {
+        if (!error || error.code !== 11000) throw error;
+        const already = await File.findOne({ 'storage.provider': 'cloudinary', 'storage.key': publicId });
+        if (already) {
+          if (reserved) await releaseStorage(req.user._id, size).catch(() => {});
+          reserved = false;
+          throw new ApiError(409, 'This upload has already been finalized.', 'UPLOAD_ALREADY_FINALIZED');
+        }
+        // A parallel upload of the same name won the unique name index. Pick the next free name and retry.
+        if (attempt < 4) {
+          desiredName = await uniqueFileName(req.user._id, safeName);
+          continue;
+        }
+        throw error;
       }
     }
+    if (!fileDoc) throw new Error('Could not save the uploaded file record.');
+  } catch (error) {
     if (reserved) await releaseStorage(req.user._id, size).catch(() => {});
-    await deleteStored(stored).catch((cleanupError) => console.error('[upload rollback]', cleanupError.message));
+    // Never delete an asset that already belongs to an existing finalized record.
+    if (!(error instanceof ApiError && error.code === 'UPLOAD_ALREADY_FINALIZED')) {
+      await deleteStored(stored).catch((cleanupError) => console.error('[upload rollback]', cleanupError.message));
+    }
     throw error;
   }
 

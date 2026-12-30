@@ -13,6 +13,7 @@ import {
   Link2,
   Lock,
   Settings2,
+  Trash2,
 } from 'lucide-react';
 import { api, getErrorMessage } from '../lib/api';
 import { copyToClipboard, getShareUrl } from '../lib/download';
@@ -68,6 +69,8 @@ export default function SharedPage() {
   const [editShare, setEditShare] = useState(null);
   const [revokeTarget, setRevokeTarget] = useState(null);
   const [revoking, setRevoking] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const copyTimer = useRef(null);
 
   const load = useCallback(async () => {
@@ -96,11 +99,11 @@ export default function SharedPage() {
   async function handleCopy(share) {
     const ok = await copyToClipboard(getShareUrl(share));
     if (!ok) {
-      toast.error('Could not copy automatically. Select the link and copy it.');
+      toast.error('Could not copy the link. Select the link text and copy it manually.');
       return;
     }
     setCopiedId(share.id);
-    toast.success('Link copied to clipboard.');
+    toast.success('Link copied successfully.');
     if (copyTimer.current) clearTimeout(copyTimer.current);
     copyTimer.current = setTimeout(() => setCopiedId(null), 1800);
   }
@@ -117,6 +120,21 @@ export default function SharedPage() {
       toast.error(getErrorMessage(requestError, 'The link could not be revoked.'));
     } finally {
       setRevoking(false);
+    }
+  }
+
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await api.delete(`/shares/${deleteTarget.id}`);
+      toast.success('Share link deleted. The original file is unchanged.');
+      setDeleteTarget(null);
+      notifyFilesChanged();
+    } catch (requestError) {
+      toast.error(getErrorMessage(requestError, 'The link could not be deleted.'));
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -211,7 +229,6 @@ export default function SharedPage() {
               const meta = STATUS_META[share.status] || STATUS_META.unavailable;
               const url = getShareUrl(share);
               const copied = copiedId === share.id;
-              const canCopy = share.status === 'active';
               return (
                 <article key={share.id} className="card p-4 sm:p-5">
                   <div className="flex flex-col gap-4 xl:flex-row xl:items-start">
@@ -237,19 +254,18 @@ export default function SharedPage() {
 
                         <div className="mt-3 flex items-center gap-1 rounded-[12px] border border-line bg-[#fbfaf7] py-1 pl-3 pr-1">
                           <Link2 size={14} className="shrink-0 text-muted" aria-hidden="true" />
-                          <span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-ink/70" title={url}>
+                          <span className="min-w-0 flex-1 select-all truncate text-[12.5px] font-semibold text-ink/70" title={url}>
                             {url}
                           </span>
                           <button
                             type="button"
                             onClick={() => handleCopy(share)}
-                            disabled={!canCopy}
-                            title={canCopy ? 'Copy link' : 'This link is not active'}
-                            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-bold text-brand transition-colors hover:bg-brand-soft disabled:pointer-events-none disabled:opacity-35"
+                            title="Copy link"
+                            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-bold text-brand transition-colors hover:bg-brand-soft"
                             aria-label={`Copy share link for ${share.fileName || 'file'}`}
                           >
                             {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
-                            {copied ? 'Copied' : 'Copy'}
+                            {copied ? 'Copied' : 'Copy link'}
                           </button>
                         </div>
 
@@ -298,6 +314,15 @@ export default function SharedPage() {
                           Revoke
                         </Button>
                       ) : null}
+                      <Button
+                        variant="danger-soft"
+                        size="sm"
+                        icon={Trash2}
+                        onClick={() => setDeleteTarget(share)}
+                        className="flex-1 xl:flex-none"
+                      >
+                        Delete
+                      </Button>
                     </div>
                   </div>
                 </article>
@@ -320,6 +345,19 @@ export default function SharedPage() {
         }
         confirmLabel="Revoke link"
         loading={revoking}
+      />
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        onConfirm={confirmDelete}
+        title="Delete this share link?"
+        description={
+          deleteTarget?.fileName
+            ? `The link to “${deleteTarget.fileName}” will stop working permanently and cannot be restored. The file itself and your other links stay safe.`
+            : 'This link will stop working permanently and cannot be restored. The file itself and your other links stay safe.'
+        }
+        confirmLabel="Delete link"
+        loading={deleting}
       />
     </motion.div>
   );

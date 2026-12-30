@@ -180,7 +180,15 @@ export function UploadModal() {
       return true;
     } catch (error) {
       const cancelled = axios.isCancel(error) || error?.code === 'ERR_CANCELED' || cancelAllRef.current;
-      const message = cancelled ? 'Upload cancelled.' : getErrorMessage(error, 'Upload failed. Please try again.');
+      let message = cancelled ? 'Upload cancelled.' : getErrorMessage(error, 'Upload failed. Please try again.');
+      // Cloudinary rejects damaged or wrongly named files before finalize. Give the user a clear reason
+      // instead of the generic axios status text.
+      if (!cancelled && error?.response && String(error?.config?.url || '').includes('api.cloudinary.com')) {
+        message =
+          error.response.status === 429
+            ? 'Cloud storage is busy right now. Please wait a moment and try again.'
+            : 'Cloud storage could not accept this file. Check that it is a genuine file and matches its extension.';
+      }
       setItems((previous) =>
         previous.map((entry) =>
           entry.id === item.id

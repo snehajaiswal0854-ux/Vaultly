@@ -1,16 +1,257 @@
-# Vaultly — Secure File Sharing & Cloud Storage
+# Vaultly — Secure File Sharing Web App
 
-Vaultly is a full-stack file sharing and cloud storage web app. It gives every user a private file library, a dashboard with real storage statistics, and share links that can expire, require a password, or be revoked at any time. Uploaded files are checked by their actual content and type before storage, and every download is streamed through an access-checked API — storage locations are never exposed.
+Vaultly is a full-stack file sharing and cloud storage web app built with React, Node.js, Express, MongoDB Atlas and Cloudinary. Every user gets a private file library, a dashboard with real storage statistics, and share links that can expire, require a password, or be revoked at any time. Uploaded files are checked by their actual content and type before storage, and every download is streamed through an access-checked API. Storage keys and cloud credentials never reach the browser.
 
-The interface uses a calm editorial design system: warm paper background, deep green ink, lime accents, **Manrope** for UI text and **Instrument Serif** italic for display accents. It is fully responsive, with loading skeletons, empty states, toasts, confirmation dialogs and keyboard-accessible dialogs.
+- **Live app:** https://vaultly-alpha-brown.vercel.app
+- **API:** https://vaultly-api2.vercel.app/api/health
+- **Repository:** https://github.com/snehajaiswal0854-ux/Vaultly
 
-Vaultly is a self-contained project. Its code, configuration, tests and documentation live in this folder.
+The interface uses a calm editorial design system: warm paper background, deep green ink, lime accents, **Manrope** for UI text and **Instrument Serif** italic for display accents. It is responsive, with loading skeletons, empty states, toasts, confirmation dialogs and keyboard-accessible dialogs.
 
 ---
 
-## Screenshots
+## 1. Project overview
 
-All images below are real screenshots of the running Vaultly app.
+Vaultly is an internship project on the topic **File Sharing Web App**. It covers the full lifecycle of a shared file: sign in, upload, validate, store privately, preview, share with rules, download, track, move to Trash, restore, and permanently delete.
+
+## 2. Problem statement
+
+Sending files through chat or email exposes them to anyone who gets the message, leaves no record of who downloaded them, and gives the sender no control after the file leaves their hands. People need a simple place to keep files private, share them with a link that can stop working, and see what is happening with their files. Vaultly solves this with private storage, signed access through the API, and share links with expiry and password protection.
+
+## 3. Main objectives
+
+1. Implement a file upload system with real validation.
+2. Store files in private cloud storage (Cloudinary).
+3. Generate shareable download links with expiry and optional password.
+4. Build a file management dashboard with search, filters, sort, pagination and previews.
+5. Add authentication and enforce ownership on every operation.
+6. Keep storage usage accurate, including files in Trash.
+
+## 4. Features
+
+**Accounts and security**
+- Register, sign in, sign out, forgot password and reset password flows.
+- Passwords hashed with bcrypt (12 rounds); minimum 8 characters with a letter and a number.
+- JWT sessions with a `tokenVersion` claim. Logout, password change and password reset end older sessions.
+- Protected routes on the client and `requireAuth` on every private API route.
+- Rate limits on sign-in, registration, password reset, share unlock, share email and the general API.
+- Session tokens and share grants are signed with `HS256` and pinned to their scope.
+- One user can never see, download, preview, rename, delete, share or restore another user's files. Every query filters by `owner: req.user._id`.
+
+**Files**
+- Upload queue with per-file progress, validation and cancel support (direct-to-Cloudinary in production).
+- Supported types: PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, JPG/JPEG, PNG, GIF, WEBP, ZIP, TXT, CSV, JSON, MD, MP4, MP3, WAV.
+- Content-based validation with `file-type`: real bytes must match the extension. Renamed executables and mismatched MIME types are rejected.
+- Grid and list views, search, type filters, sorting, pagination, rename, details and preview modal.
+- In-app preview for images, PDF, video, audio, TXT/CSV/JSON/MD (first 200 KB) and DOCX (converted in the browser with Mammoth and sanitized with DOMPurify).
+- Duplicate names in one library are auto-renamed, for example `notes (2).txt`.
+- Per-user storage quota (5 GB by default). Files in Trash still count toward storage.
+
+**Sharing**
+- Share links with expiry: 1 day, 7 days, 30 days, never, or a custom date and time (minimum 5 minutes ahead, maximum 5 years).
+- Optional password protection (at least 6 characters, hashed with bcrypt).
+- Copy Link button on every shared link in the Shared links page and in the create-link dialog. It copies the canonical public share URL, uses a clipboard fallback, and shows success only after copying works.
+- The share dialog has no email fields. Email delivery is unavailable in the UI because SMTP is not configured. Copy Link is the sharing method; backend email code remains for password resets and the share-email API.
+- 32 random bytes (base64url) share tokens. Links can be copied, edited, revoked, deleted (share record only; the file stays) and tracked.
+- Public share page shows file details and a safe preview, then downloads through the API.
+- Preview and download need a short-lived grant JWT issued only after the share, expiry, revocation and password checks pass.
+- Changing or removing a share password, or revoking the link, invalidates earlier grants.
+- Download counter per link and per file, plus an activity feed.
+
+**Trash**
+- Soft delete moves files to Trash and immediately revokes all of their share links.
+- Restore from Trash within 30 days. Restoring does not reactivate revoked links.
+- Delete forever or Empty Trash to free storage immediately.
+- A fail-closed cleanup job removes Trash items past the retention window and reconciles storage only when the cleanup safety variables are set.
+
+**Dashboard, activity and settings**
+- Live stats: total files, storage used/available, files added in the last 7 days, active links, total downloads.
+- Storage donut chart and file-type bar chart built with Recharts from real database data.
+- Recent files and recent activity lists.
+- Activity page grouped by day, with pagination.
+- Settings: update profile name, change password and view storage plan usage.
+
+## 5. Technologies used
+
+| Layer | Tools |
+| --- | --- |
+| Frontend | React 19, Vite 8, Tailwind CSS 4, Framer Motion, Lucide React, React Router 6, Axios, React Hot Toast, Recharts, Mammoth, DOMPurify |
+| Backend | Node.js 26.x, Express 4, Mongoose 8, jsonwebtoken, bcryptjs, Multer 2, Zod 3, Helmet, CORS, express-rate-limit, file-type |
+| Database | MongoDB Atlas (in-memory MongoDB is a development-only fallback) |
+| Storage | Cloudinary private `authenticated` assets, or private local disk (`server/storage/`) in development |
+| Email | Nodemailer over SMTP (console output in development when SMTP is not configured) |
+| Hosting | Vercel (separate frontend and backend projects) |
+
+## 6. Frontend and backend architecture
+
+![Vaultly architecture diagram](docs/architecture.svg)
+
+| Part | Folder | Responsibility |
+| --- | --- | --- |
+| Frontend | `client/` | React + Vite single-page app. Pages: landing, sign-in/register/reset, dashboard, My files, Shared links, Trash, Activity, Settings, public share page, 404. |
+| Backend | `server/` | Express REST API running as a Vercel serverless function (`server/api/index.js`). Accounts, upload signatures and finalize, file delivery, sharing, storage, email and cleanup jobs. |
+
+In production the two parts are separate Vercel projects on different origins:
+
+- The frontend is built with `VITE_API_URL=https://vaultly-api2.vercel.app` and calls `${VITE_API_URL}/api`.
+- The backend allows only the `CLIENT_URL` origin through CORS (`https://vaultly-alpha-brown.vercel.app`).
+- Every frontend route is rewritten to `index.html` (`client/vercel.json`), so refreshing `/share/:token` or `/dashboard` works.
+- The backend routes every path to `api/index.js` (`server/vercel.json`), with a 60-second function limit, 1024 MB memory and one daily cron job.
+
+## 7. Database and cloud storage integration
+
+**MongoDB Atlas** stores user accounts, file metadata, share links and activity records. Models live in `server/src/models/`:
+
+- `User` — name, email, bcrypt hash, storage used/limit, `tokenVersion`, reset-token hash and expiry.
+- `File` — owner, name, type, MIME, extension, preview kind, size, checksum, storage descriptor (`provider`, Cloudinary `key`, `resourceType`, `format`), download count, soft-delete fields and `purgeClaimedAt`.
+  - Unique storage key index.
+  - Partial unique index on active file name per owner (`isDeleted: false`).
+- `ShareLink` — owner, file, token, optional password hash, access version, expiry, revocation time, download count, recipients.
+- `Activity` — audit entries for uploads, downloads, shares, renames, deletes, restores, purges and password changes.
+
+**Cloudinary** stores file bytes as private `authenticated` assets under `vaultly/<ownerId>/<random-uuid>`. The integration is in `server/src/services/storage.service.js` and the upload controllers in `server/src/controllers/files.controller.js`:
+
+- Files are uploaded with `type: 'authenticated'` and `resource_type: 'auto'`.
+- The server creates short-lived signed URLs only when it needs to read the bytes, and streams them through the API. The signed URL and the public ID never reach the browser.
+- Permanent deletion destroys the Cloudinary asset.
+- **Account setting:** on a free Cloudinary plan, PDF and ZIP delivery is blocked by default. Enable **Settings → Security → "Allow delivery of PDF and ZIP files"** in the Cloudinary Console. Without it, uploads of PDF/ZIP files fail at the finalize step, and Vaultly now shows a specific message that names this setting instead of a generic error.
+
+**Local disk fallback:** when Cloudinary is not configured (development only), files are written to `server/storage/<ownerId>/<random>.<ext>` with owner-only permissions and streamed the same way.
+
+## 8. Authentication and security
+
+- Passwords: bcrypt, 12 rounds. Login timing is equalized for unknown emails with a dummy hash compare.
+- Session JWT: `HS256`, issuer `vaultly`, 7-day default lifetime, claims `userId`, `tv` (token version) and `scope: 'auth'`. `requireAuth` checks the token, the scope, the user and the token version on every request.
+- Reset tokens: 32 random bytes, stored only as a SHA-256 hash, valid for 30 minutes, single use. Password reset and password change bump `tokenVersion`.
+- Share tokens: 32 random bytes, base64url. Share grants are separate short-lived JWTs (`scope: 'share_grant'`) bound to the share id, file id and access version.
+- Ownership: every file, trash, share, dashboard and activity query includes the signed-in owner.
+- Upload validation: extension allow-list, real content sniffing (`file-type`), declared MIME check, strict UTF-8 checks for text, JSON parse check, size limits. File names are cleaned of path parts and unsafe characters. Regex search input is escaped.
+- Input validation: every body and query passes a Zod schema, which rejects operator objects such as `$ne`.
+- Headers and CORS (Helmet): CSP in production (`script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`, inline styles only where React and libraries need them), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, HSTS. Localhost origins are allowed only in development.
+- File responses: `Content-Disposition` (RFC 5987), `Cache-Control: private, no-store`, `Accept-Ranges: bytes`.
+- Error handling: production masks unexpected 5xx errors. User-facing `ApiError` messages (including the Cloudinary PDF/ZIP delivery message) are shown as written.
+- Secrets: `.env` files are gitignored. The built client contains only the public API origin. `GET /api/health` and `GET /api/meta` expose labels and limits only.
+
+## 9. File upload and download workflow
+
+**Production upload (direct to Cloudinary, avoids Vercel body limits):**
+
+1. The browser validates the extension and size locally.
+2. `POST /api/files/upload-signature` checks the extension, size and remaining quota, then returns a Cloudinary API key, timestamp, signature, `public_id` and `type: 'authenticated'`. The API secret stays on the server.
+3. The browser uploads the file directly to Cloudinary with those signed parameters and shows real progress.
+4. `POST /api/files/upload-finalize` checks that the `public_id` belongs to the user's folder, reads the asset back from Cloudinary through a signed URL, verifies its size and real content, checks quota, atomically reserves storage and creates the MongoDB record. On any failure the uploaded asset is destroyed and the reservation is released, so failed uploads leave no records and no extra storage usage.
+5. Duplicate active names get a numeric suffix instead of overwriting a file.
+
+**Local development upload:** `POST /api/files` accepts the multipart file with Multer memory storage, validates it, and calls the same storage service. The frontend uses this path when `VITE_API_URL` is empty.
+
+**Preview and download:** `GET /api/files/:id/preview` and `/download` find the file with `owner: req.user._id`, build a signed Cloudinary URL on the server, fetch the bytes and stream them back with Range support. Preview is inline and does not count as a download. A completed full download increments the file's counter and logs an activity entry.
+
+## 10. Sharing and expiry logic
+
+Three separate concepts, not one:
+
+| Concept | What it does | Where it is enforced |
+| --- | --- | --- |
+| **Share-link expiry** | A share link has `expiresAt` (or `null` = never). After that moment the link returns `410 SHARE_EXPIRED` for metadata, preview and download. The file itself is not deleted. | `share.service.js` (`computeExpiry`, `loadShareContext`, `shareStatus`) |
+| **Trash retention** | A file moved to Trash keeps its share links revoked and stays restorable for 30 days (`TRASH_RETENTION_DAYS`). It keeps counting toward storage. After the window, the cleanup job permanently deletes it. | `trash.controller.js`, `cleanup.service.js` |
+| **Permanent deletion** | "Delete forever" or "Empty Trash" removes the record, destroys the stored asset and releases storage immediately. | `trash.controller.js` |
+
+How expiry works in code:
+
+- Presets (`1d`, `7d`, `30d`) are computed with `Date.now() + preset` and stored as a UTC `Date` in MongoDB. Custom expiry takes an ISO timestamp from the browser (`new Date(localInput).toISOString()`), so the user's local time is converted to UTC before it is sent. All comparisons use the UTC instants, so time zones cannot change when a link expires.
+- Custom expiry must be at least 5 minutes and at most 5 years in the future.
+- Expired links are rejected even when a visitor holds an earlier grant. Revoked links return `410 SHARE_REVOKED`.
+- The dashboard and Shared links page show `active`, `expired`, `revoked` and `unavailable` states from the same rules.
+- Vaultly does **not** delete uploaded files automatically when a share link expires. Expiry applies to the link only. Deleting an original file is always an explicit owner action (Trash then permanent delete) or the Trash retention cleanup.
+
+**Managing existing links:** The Shared links page shows each link's file name, URL, creation date, expiry, password status, status (Active, Expired, Revoked, or File removed) and download count. Actions:
+
+- **Copy Link** copies the canonical public URL (the backend `url` field, for example `https://vaultly-alpha-brown.vercel.app/share/<token>`), so the link works in another browser or an incognito window. If the Clipboard API is blocked, a selected-text fallback runs. Success is shown only after the copy succeeds; a failure shows a clear error.
+- **Edit settings** changes expiry or password. An expired link can be given a new expiry; a revoked link cannot be edited.
+- **Revoke** asks for confirmation, immediately invalidates the link, bumps `accessVersion` so old grants fail, and shows the link as Revoked. The file stays in the library.
+- **Delete** asks for confirmation and removes only that share record. The token then returns `404 SHARE_NOT_FOUND`, and never works again. The file record, Cloudinary asset and other share links are unchanged.
+
+## 11. Local setup
+
+Requirements: **Node.js 26.x** (the backend pins `engines.node` to `26.x`) and npm. No database installation is needed for a quick local run because development falls back to an in-memory MongoDB.
+
+```bash
+cd Vaultly
+npm install            # root scripts (concurrently)
+npm run install:all    # server and client dependencies
+cp server/.env.example server/.env
+```
+
+For a quick local run the defaults are enough. At minimum, set a local `JWT_SECRET` (32+ characters are required in production). Leave `MONGODB_URI` and Cloudinary values empty to use the in-memory database and private local disk storage. **Do not point a local server at the production Cloudinary account and a different database**: cleanup jobs assume the Cloudinary folder and the database belong together. Cleanup is fail-closed: it is disabled outside production, needs explicit write permission, and checks the exact database name and Cloudinary folder before it deletes anything.
+
+Run both apps together:
+
+```bash
+npm run dev
+```
+
+- API: `http://127.0.0.1:5050` (`nodemon src/index.js`)
+- Web app: `http://127.0.0.1:5173` (Vite; `/api` is proxied to the API)
+
+Or run them separately: `cd server && npm run dev`, and `cd client && npm run dev`.
+
+Production-style local build:
+
+```bash
+npm run build     # builds client/ to client/dist
+npm start         # API on 5050 also serves client/dist with SPA fallback
+```
+
+### Environment variables (server)
+
+Copy `server/.env.example` to `server/.env`. Never commit `.env`.
+
+| Variable | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `NODE_ENV` | Yes (prod) | `development` | `production` enables strict checks and disables dev fallbacks. |
+| `HOST` / `PORT` | No | `127.0.0.1` / `5050` | API bind address and port. |
+| `CLIENT_URL` | Yes in practice | `http://127.0.0.1:5173` | Public web app URL used in share/reset links; the only CORS origin in production. |
+| `MONGODB_URI` | Production: yes | empty | Atlas connection string; empty starts in-memory MongoDB in development only. |
+| `JWT_SECRET` | Production: yes (32+ chars) | dev fallback | Signs session tokens. |
+| `JWT_EXPIRES_IN` | No | `7d` | Session lifetime. |
+| `SHARE_GRANT_SECRET` | No | derived from `JWT_SECRET` | Signs short-lived share grants. |
+| `SHARE_GRANT_TTL_SECONDS` | No | `3600` (60–86400) | Share grant lifetime. |
+| `DEFAULT_STORAGE_LIMIT_BYTES` | No | `5368709120` (5 GB) | Per-user quota. |
+| `MAX_FILE_SIZE_BYTES` | No | `52428800` (50 MB) | Maximum upload size. |
+| `TRASH_RETENTION_DAYS` | No | `30` | Days before Trash items are purged. |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Production: yes | empty | Cloudinary credentials. |
+| `CLOUDINARY_FOLDER` | No | `vaultly` | Root folder for stored assets. |
+| `CRON_SECRET` | Recommended | empty | Authorizes `/api/internal/cleanup` and `/api/internal/reconcile-storage`. In production an unset secret keeps these endpoints closed. |
+| `CLEANUP_ALLOW_WRITES` | No | `false` | Explicit opt-in for trash purge and storage reconciliation. |
+| `CLEANUP_EXPECTED_DB_NAME` | No | empty | Exact MongoDB database name that cleanup must confirm before any write. |
+| `CLEANUP_EXPECTED_FOLDER` | No | empty | Exact Cloudinary folder that cleanup must confirm before any write. |
+| `CLEANUP_ABANDONED_DRY_RUN` | No | `true` | When `true`, abandoned-upload cleanup only counts candidates. Set to `false` to allow deletion of old unreferenced assets. |
+| `TRUST_PROXY` | Recommended on Vercel | `1` in production, off in development | Trusted proxy hops for correct client IPs in rate limits. |
+| `CSP_REPORT_ONLY` | No | `true` dev / `false` prod | Report-only or enforced CSP. |
+| `CSP_CONNECT_SRC` | No | empty | Extra allowed `connect-src` origins. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` (or `EMAIL_FROM`) | No | empty | Backend email delivery for password resets and the share-email API. SMTP is not configured in production, so the share dialog has no email fields. Without SMTP, emails go to the server console in development and are reported as not configured. |
+
+Cleanup and reconciliation are fail-closed. They do nothing unless `NODE_ENV=production`, `CLEANUP_ALLOW_WRITES=true`, and `CLEANUP_EXPECTED_DB_NAME` and `CLEANUP_EXPECTED_FOLDER` match the running database and Cloudinary folder. Leave them disabled unless you have confirmed those values. Never run cleanup against production as a test.
+
+Client variable (`client/.env`, optional locally; set in Vercel for production):
+
+| Variable | Purpose |
+| --- | --- |
+| `VITE_API_URL` | Public API origin with no trailing slash, for example `https://vaultly-api2.vercel.app`. Must contain no secrets. |
+
+## 12. Deployment information
+
+- **Frontend:** Vercel project rooted at `client/`, framework Vite, build `npm run build`, output `dist`, SPA rewrite to `/index.html`, `VITE_API_URL=https://vaultly-api2.vercel.app`.
+- **Backend:** Vercel project rooted at `server/`, Node.js 26.x, all paths routed to `api/index.js`, daily cron `GET /api/internal/cleanup` at 03:00 UTC.
+- **Backend environment (names only):** `NODE_ENV=production`, `MONGODB_URI`, `JWT_SECRET`, `CLIENT_URL`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `CRON_SECRET`, `TRUST_PROXY=1`, optional SMTP variables, optional cleanup safety variables (`CLEANUP_ALLOW_WRITES`, `CLEANUP_EXPECTED_DB_NAME`, `CLEANUP_EXPECTED_FOLDER`, `CLEANUP_ABANDONED_DRY_RUN`).
+- **MongoDB Atlas:** database user with read/write access; Vercel egress allowed in Network Access.
+- **Cloudinary:** private `authenticated` storage; enable **Settings → Security → "Allow delivery of PDF and ZIP files"** on free plans.
+
+`DEPLOYMENT.md` has the step-by-step deployment guide. Health check: `GET https://vaultly-api2.vercel.app/api/health` returns `{"status":"ok","service":"vaultly-api","database":"MongoDB","storage":"cloudinary",...}`.
+
+## 13. Screenshots
+
+All images are screenshots of the running Vaultly app.
 
 | Landing page | Dashboard |
 | --- | --- |
@@ -22,520 +263,43 @@ All images below are real screenshots of the running Vaultly app.
 
 ---
 
-## Architecture
+## API reference (short)
 
-![Vaultly architecture diagram](docs/architecture.svg)
+Base URL: `/api`. Authenticated routes need `Authorization: Bearer <token>`. Errors use `{ "message": "...", "code": "MACHINE_CODE" }`.
 
-Vaultly has two parts that talk over a JSON API.
-
-| Part | Folder | Responsibility |
-| --- | --- | --- |
-| Frontend | `client/` | React 19 + Vite single-page app. Pages for the landing page, sign-in, dashboard, files, shared links, trash, activity, settings and public share links. |
-| Backend | `server/` | Node.js + Express REST API. Accounts, uploads, file delivery, sharing, storage, email and cleanup jobs. |
-
-### How a request flows
-
-1. **Open the app.** The browser loads the React app. In development, Vite serves it on `http://127.0.0.1:5173` and sends `/api` requests to the Express API. In production, Express serves the built files from `client/dist` and the API from the same origin.
-2. **Sign in.** Express checks the email and the bcrypt password hash, then returns a signed JWT. The browser sends this token as `Authorization: Bearer <token>` on every private request.
-3. **Upload a file.** Multer keeps the file in memory. The API checks the extension, size, MIME type and real content (magic bytes). Then it stores the bytes in private Cloudinary storage. Only file metadata goes to MongoDB Atlas.
-4. **Preview or download a file.** The API finds the file with the signed-in user as the owner, creates a short-lived signed Cloudinary URL on the server, fetches the bytes, and streams them to the browser. Storage keys and credentials never reach the browser.
-5. **Share a file.** The API creates a share link with a random token, optional expiry and optional bcrypt password hash. A visitor unlocks the link and receives a short-lived grant. Preview and download check the grant, the link state and the expiry on every request.
-6. **Delete a file.** The file moves to Trash and all its share links are revoked. A permanent delete removes the MongoDB record and destroys the Cloudinary asset (or the local file).
-
-### Data and storage
-
-- **MongoDB Atlas** stores user accounts, file metadata (name, type, size, owner and storage key), share links and activity records. The Mongoose models live in `server/src/models/`.
-- **Cloudinary** stores the file bytes as private `authenticated` assets. The `cloudinary` SDK is a server dependency. The integration is in `server/src/services/storage.service.js` and `server/src/config/env.js`.
-- **Local disk fallback** (`server/storage/`) is used in development when Cloudinary is not configured. It works the same way: private files, read only through the API.
-
-### Access control
-
-- Every private database query filters by `owner: req.user._id`. A file belongs to one user.
-- Session JWTs are pinned to `HS256` and carry a `tokenVersion`. Logout, password change and password reset end old sessions.
-- Share grants are separate short-lived JWTs bound to the share, the file and the link's access version. Revoking a link, changing its password or letting it expire blocks old grants.
-- Helmet sets a strict Content-Security-Policy in production. File responses use `nosniff` and `Cache-Control: private, no-store`.
-
----
-
-## Main features
-
-**Accounts and security**
-- Register, sign in, sign out, forgot password and reset password flows.
-- Passwords hashed with bcrypt (12 rounds). Passwords require at least 8 characters with a letter and a number.
-- JWT sessions with a `tokenVersion` claim, so logout, password change and password reset invalidate older sessions.
-- Password reset tokens are 32 random bytes, stored hashed (SHA-256), valid for 30 minutes and single-use.
-- Protected routes on the client and `requireAuth` on every private API route.
-- Rate limiting on sign-in, registration, password reset, link unlock and the general API.
-- Helmet security headers, a strict Content-Security-Policy in production, strict CORS allow-list, `nosniff` on all file downloads.
-- One user can never see, download, rename, delete, share or restore another user's files. Ownership is enforced in every database query.
-
-**Files**
-- Upload with a queue, per-file progress, validation and cancel support (one file per request).
-- Allowed types: PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, JPG, JPEG, PNG, GIF, WEBP, ZIP, TXT, CSV, JSON, MD, MP4, MP3, WAV.
-- Content-based validation with `file-type`: the real bytes must match the extension. Renamed executables, HTML-as-TXT and mismatched MIME types are rejected.
-- Grid and list views, search, type filters, sorting, pagination, rename, details and preview modal.
-- In-app preview for images, PDF, video, audio and text (first 200 KB).
-- Duplicate names in one library are auto-renamed, for example `notes (2).txt`.
-- Per-user storage quota (5 GB by default). Files in Trash still count toward storage.
-
-**Sharing**
-- Share links with expiry: 1 day, 7 days, 30 days, never, or a custom date and time.
-- Optional password protection (at least 6 characters, hashed with bcrypt).
-- Optional email delivery of the link when SMTP is configured.
-- 32-byte random share tokens (base64url). Links can be copied, edited, revoked and tracked.
-- Public share page shows file details and a safe preview, then downloads through the API.
-- Downloads and previews require a short-lived JWT grant issued only after the share, expiry, revocation and password checks pass.
-- Changing a share password or removing it invalidates earlier grants. Revoked and expired links stop working immediately.
-- Download counter per link and per file, plus a recent-activity feed.
-
-**Trash**
-- Soft delete moves files to Trash and immediately revokes all of their active share links.
-- Restore from Trash within 30 days. Restoring does not reactivate revoked links; create a new link if needed.
-- Delete forever or empty Trash to free storage immediately.
-- A cleanup job runs at startup and every six hours to purge items older than the retention window.
-
-**Dashboard, activity and settings**
-- Live stats: total files, storage used/available, files added in the last 7 days, active links, total downloads.
-- Storage donut chart and file-type bar chart built with Recharts from real database data.
-- Recent files and recent activity lists.
-- Activity page grouped by day, with pagination.
-- Settings: update profile name, change password (signs out other sessions) and view storage plan usage.
-- Custom 404 page, public landing page, responsive sidebar drawer on mobile.
-
----
-
-## Technology stack
-
-| Layer | Tools |
+| Area | Endpoints |
 | --- | --- |
-| Frontend | React 19, Vite 8, Tailwind CSS 4 (`@tailwindcss/vite`), Framer Motion, Lucide React, React Router 6, Axios, React Hot Toast, Recharts |
-| Backend | Node.js, Express 4, Mongoose 8, JWT (`jsonwebtoken`), bcryptjs, Multer 2, Zod 3, Helmet, CORS, express-rate-limit |
-| File validation | `file-type` (magic bytes, OOXML and text checks) |
-| Storage | Cloudinary private `authenticated` assets (official `cloudinary` SDK v2), or private local disk (`server/storage/`) in development |
-| Email | Nodemailer (SMTP) with console fallback in development |
-| Database | MongoDB Atlas or any MongoDB; `mongodb-memory-server` fallback in development only |
-
----
-
-## Project folder structure
-
-```text
-Vaultly/
-├── README.md
-├── package.json                 # root scripts: install:all, dev, build, start, preview
-├── .gitignore
-├── docs/
-│   ├── architecture.svg         # architecture diagram used in this README
-│   └── screenshots/             # real screenshots used in this README
-├── client/                      # React + Vite frontend
-│   ├── .env.example
-│   ├── index.html
-│   ├── vite.config.js           # dev server on 127.0.0.1:5173, /api proxy to 5050
-│   ├── public/favicon.svg
-│   └── src/
-│       ├── main.jsx             # entry point
-│       ├── App.jsx              # router, providers, protected/guest routes, toaster
-│       ├── index.css            # Tailwind v4 theme tokens and component classes
-│       ├── components/          # AppLayout, UploadModal, FilePreviewModal, ShareModal,
-│       │                        # EditShareModal, RenameModal, ui.jsx, Logo, icons
-│       ├── context/             # AuthContext, ConfigContext, UploadContext
-│       ├── lib/                 # api.js, download.js, fileMeta.js, format.js, hooks.js
-│       └── pages/               # LandingPage, AuthPages, DashboardPage, FilesPage,
-│                                # SharedPage, SharePage, TrashPage, ActivityPage,
-│                                # SettingsPage, NotFoundPage
-└── server/                      # Express + MongoDB API
-    ├── .env.example             # every server variable, no real secrets
-    ├── package.json
-    ├── storage/                 # created at runtime for local private storage (gitignored)
-    └── src/
-        ├── index.js             # startup, DB connect, cleanup timer, graceful shutdown
-        ├── app.js               # Express app, Helmet, CORS, routes, static client serving
-        ├── config/              # env.js, db.js, fileTypes.js
-        ├── models/              # User, File, ShareLink, Activity
-        ├── middleware/          # auth, multer upload, rate limiters, error handler
-        ├── validation/          # Zod schemas
-        ├── services/            # storage, email, file, share, activity, cleanup
-        ├── controllers/         # auth, files, trash, shares, publicShare, dashboard, activity, meta
-        ├── routes/              # route definitions
-        └── utils/               # ApiError, tokens, fileValidation, fileNames, validate
-```
-
----
-
-## Local installation
-
-Requirements: **Node.js 20+** and npm. No database installation is required for a quick local run, because development falls back to an in-memory MongoDB.
-
-```bash
-cd Vaultly                     # or the folder name where you cloned the repository
-npm install                    # installs concurrently for the root scripts
-npm run install:all            # installs server/ and client/ dependencies
-```
-
-Create the local server environment file:
-
-```bash
-cp server/.env.example server/.env
-```
-
-For a quick local run, the defaults are enough. At minimum, set a local `JWT_SECRET` (any long random string in development; at least 32 characters is required in production). The current development `.env` uses:
-
-```env
-PORT=5050
-NODE_ENV=development
-CLIENT_URL=http://127.0.0.1:5173
-JWT_SECRET=<a local development secret>
-```
-
-### Frontend and backend startup commands
-
-Run both together from the project folder:
-
-```bash
-npm run dev
-```
-
-This starts:
-
-- API: `http://127.0.0.1:5050` (`nodemon src/index.js` in `server/`, which watches only `server/src` and ignores `node_modules`, `storage` and logs)
-- Web app: `http://127.0.0.1:5173` (Vite dev server; `/api` is proxied to the API)
-
-Or run each separately:
-
-```bash
-# Terminal 1 — API
-cd server && npm run dev        # or: npm start
-
-# Terminal 2 — web app
-cd client && npm run dev
-```
-
-Open `http://127.0.0.1:5173`.
-
-### Production build
-
-```bash
-npm run build                   # builds client/ to client/dist
-npm start                       # starts the API, which also serves client/dist
-```
-
-When `client/dist` exists, the Express app serves it and falls back to `index.html` for client-side routes such as `/share/:token` or `/dashboard`. With the default config, the whole app is then available at `http://127.0.0.1:5050`. `npm run preview` serves only the built client with Vite at `http://127.0.0.1:4173` (you would also need `VITE_API_URL` and a matching CORS origin in that mode).
-
----
-
-## Environment variable configuration
-
-Copy `server/.env.example` to `server/.env`. Never commit `.env`.
-
-| Variable | Required | Default | Purpose |
-| --- | --- | --- | --- |
-| `HOST` | No | `127.0.0.1` | Interface the API binds to. Use `0.0.0.0` in containers if needed. |
-| `PORT` | No | `5050` | API port. |
-| `NODE_ENV` | No | `development` | Set `production` on a live server. Enables strict config checks and disables dev fallbacks. |
-| `CLIENT_URL` | Yes in practice | `http://127.0.0.1:5173` | Public URL of the web app. Used in share and reset links. In production it is the only browser origin allowed by CORS; localhost origins are allowed in development only. |
-| `TRUST_PROXY` | No | empty (off) | Number of trusted reverse-proxy hops. Set to `1` when one proxy (nginx, Render, Heroku, Railway, load balancer) sits in front of the API so rate limits use the real client IP. Leave empty when the API is exposed directly. |
-| `CSP_REPORT_ONLY` | No | `true` in development, `false` in production | `false` enforces the Content-Security-Policy; `true` only reports violations. Leave empty for the default. |
-| `CSP_CONNECT_SRC` | No | empty | Extra origins for `connect-src`, separated by spaces or commas (for example a separate API origin). `'self'` and Cloudinary are always allowed. Wildcards and invalid values are ignored. |
-| `MONGODB_URI` | Production: yes | empty | MongoDB connection string. Empty in development starts the temporary in-memory database. |
-| `JWT_SECRET` | Production: yes (32+ chars) | dev fallback | Signs session tokens. **Change it for production.** |
-| `JWT_EXPIRES_IN` | No | `7d` | Session token lifetime. |
-| `SHARE_GRANT_SECRET` | No | derived from `JWT_SECRET` | Separate secret for short-lived share access grants. |
-| `SHARE_GRANT_TTL_SECONDS` | No | `3600` | Lifetime of a share access grant (60–86400). |
-| `DEFAULT_STORAGE_LIMIT_BYTES` | No | `5368709120` (5 GB) | Per-user storage quota. |
-| `MAX_FILE_SIZE_BYTES` | No | `52428800` (50 MB) | Maximum upload size per file. |
-| `TRASH_RETENTION_DAYS` | No | `30` | Days before Trash items are permanently purged. |
-| `MAX_FILES_PER_UPLOAD` | No | `1` | Kept at 1; the upload endpoint accepts one file per request. |
-| `CLOUDINARY_CLOUD_NAME` | No | empty | Cloudinary cloud name. |
-| `CLOUDINARY_API_KEY` | No | empty | Cloudinary API key. |
-| `CLOUDINARY_API_SECRET` | No | empty | Cloudinary API secret. |
-| `CLOUDINARY_FOLDER` | No | `vaultly` | Root folder for stored assets. |
-| `SMTP_HOST` | No | empty | SMTP server host. |
-| `SMTP_PORT` | No | `587` | SMTP port (465 for implicit TLS). |
-| `SMTP_SECURE` | No | `false` | `true` for port 465 / implicit TLS. |
-| `SMTP_USER` | No | empty | SMTP username. |
-| `SMTP_PASS` | No | empty | SMTP password or app password. |
-| `EMAIL_FROM` | No | `Vaultly <no-reply@vaultly.local>` | Sender shown in emails. SMTP is treated as configured when `SMTP_HOST` and `EMAIL_FROM` are set. |
-
-Client-side variables (copy `client/.env.example` to `client/.env` if needed):
-
-| Variable | Required | Purpose |
-| --- | --- | --- |
-| `VITE_API_URL` | No | Origin of the API when it is not on the same origin as the client. Leave empty in development (Vite proxy) and when the API serves the built client. |
-
----
-
-## MongoDB setup
-
-**MongoDB Atlas (recommended for real use)**
-
-1. Create a free cluster at [MongoDB Atlas](https://www.mongodb.com/atlas).
-2. Create a database user with read/write access and allow your server's IP address under Network Access.
-3. Copy the connection string and add the database name, for example:
-   `mongodb+srv://<user>:<password>@<cluster>.mongodb.net/vaultly?retryWrites=true&w=majority`
-4. Put it in `server/.env` as `MONGODB_URI`.
-5. Start the server. The health endpoint reports the database: `GET /api/health` → `"database":"MongoDB"`.
-
-**Local MongoDB**
-
-Point `MONGODB_URI` at a local server, for example `mongodb://127.0.0.1:27017/vaultly`.
-
-**Development-only fallback**
-
-When `MONGODB_URI` is empty and `NODE_ENV` is not `production`, the server starts `mongodb-memory-server`. It is a real MongoDB process, but the data disappears on restart. In production the server refuses to start without `MONGODB_URI`. The first launch may download a MongoDB binary; set `MONGOMS_VERSION` if you need to pin the version.
-
----
-
-## Cloudinary setup
-
-1. Create a Cloudinary account and open the Console dashboard.
-2. Copy the **Cloud name**, **API key** and **API secret**.
-3. Set them in `server/.env`:
-   ```env
-   CLOUDINARY_CLOUD_NAME=your-cloud-name
-   CLOUDINARY_API_KEY=your-api-key
-   CLOUDINARY_API_SECRET=your-api-secret
-   CLOUDINARY_FOLDER=vaultly
-   ```
-4. Restart the API. The startup log and `GET /api/health` show `"storage":"cloudinary"`.
-
-When all three Cloudinary values are set, the API uses Cloudinary as its storage provider. The integration uses the official `cloudinary` package (v2, listed in `server/package.json`):
-
-- `server/src/config/env.js` reads the credentials and selects `cloudinary` or `local` storage.
-- `server/src/services/storage.service.js` uploads files with `type: 'authenticated'` and `resource_type: 'auto'`, creates short-lived signed URLs, streams files with Range support, and destroys assets on permanent delete.
-- `server/src/models/File.js` stores the storage provider, public ID, resource type and format for each file.
-- `server/src/app.js` allows `https://res.cloudinary.com` in the Content-Security-Policy `img-src`, `media-src` and `connect-src`.
-
-How it works: uploads use `type: 'authenticated'` and `resource_type: 'auto'`, so assets are not publicly reachable. Downloads and previews are fetched with a short-lived signed URL from the server and streamed through the API with Range support; the signed URL never reaches the browser. Deleting a file permanently also destroys the Cloudinary asset. If the three values are missing in development, files are stored privately in `server/storage/` with owner-only file permissions and streamed the same way.
-
----
-
-## SMTP setup
-
-Email is optional. It powers password-reset emails and "send link by email" when creating a share.
-
-```env
-SMTP_HOST=smtp.example.com
-SMTP_PORT=587
-SMTP_SECURE=false
-SMTP_USER=apikey-or-username
-SMTP_PASS=your-password-or-app-password
-EMAIL_FROM=Vaultly <no-reply@your-domain.com>
-```
-
-Typical settings:
-
-- **Gmail**: `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_SECURE=true`, `SMTP_USER=you@gmail.com`, `SMTP_PASS=<App Password>` (requires 2-Step Verification).
-- **Resend / Postmark / SendGrid / Mailgun**: use the SMTP host, port and credentials from the provider dashboard, and verify your sending domain.
-
-With SMTP configured, the API sends real email and reports `delivered: true/false`. Without SMTP, the server logs the email content to its console, the share dialog explains that email delivery is not configured, and the forgot-password page shows the reset link only in non-production as a development convenience. That link is never returned in production.
-
----
-
-## API documentation
-
-Base URL: `http://127.0.0.1:5050/api` (same-origin `/api` in the built app).
-
-- JSON request bodies use `Content-Type: application/json` unless noted.
-- Authenticated routes need `Authorization: Bearer <token>`.
-- Errors use the shape `{ "message": "Human readable text.", "code": "MACHINE_CODE" }` and a matching HTTP status.
-- Common codes: `VALIDATION_ERROR` (422), `AUTH_REQUIRED` / `AUTH_INVALID` / `SESSION_ENDED` / `INVALID_CREDENTIALS` (401), `FORBIDDEN` (403), `FILE_NOT_FOUND` / `NOT_FOUND` (404), `EMAIL_IN_USE` and other state conflicts (409), `FILE_TOO_LARGE` (413), `FILE_TYPE_NOT_ALLOWED` (415), `RATE_LIMITED` (429). Logout returns `204 No Content`.
-
-### Public meta and health
-
-| Method | Path | Description |
-| --- | --- | --- |
-| `GET` | `/health` | Service status, database label, storage provider and email mode. |
-| `GET` | `/meta` | Client config: max file size, allowed extensions, trash retention, email/storage mode. |
-
-### Authentication
-
-| Method | Path | Auth | Description |
-| --- | --- | --- | --- |
-| `POST` | `/auth/register` | — | Body: `{ name, email, password }`. Returns `{ token, user }`. |
-| `POST` | `/auth/login` | — | Body: `{ email, password }`. Returns `{ token, user }`. |
-| `GET` | `/auth/me` | Bearer | Current user including storage usage. |
-| `POST` | `/auth/logout` | Bearer | Invalidates the session token (bumps `tokenVersion`). |
-| `POST` | `/auth/forgot-password` | — | Body: `{ email }`. Always returns a generic message. In non-production only, adds `devResetUrl` when SMTP is not configured. |
-| `POST` | `/auth/reset-password/:token` | — | Body: `{ password }`. Resets the password, signs out all sessions, invalidates the reset token. |
-| `POST` | `/auth/change-password` | Bearer | Body: `{ currentPassword, newPassword }`. Returns a fresh `{ token, user }`. |
-| `PATCH` | `/auth/profile` | Bearer | Body: `{ name }`. Returns `{ user }`. |
-
-### Files (owner only)
-
-| Method | Path | Description |
-| --- | --- | --- |
-| `GET` | `/files` | List files. Query: `search`, `type` (`all`, `pdf`, `doc`, `sheet`, `slides`, `image`, `archive`, `text`, `video`, `audio`), `sort` (`createdAt`, `name`, `size`), `order` (`asc`, `desc`), `page`, `limit` (max 48). |
-| `POST` | `/files` | Multipart upload with field `file`. Validates extension, size, MIME and real content. Returns `{ file }`. |
-| `GET` | `/files/:id` | File details. |
-| `GET` | `/files/:id/download` | Streams the file as an attachment. Supports `Range`. Counts a download on completion. |
-| `GET` | `/files/:id/preview` | Streams inline for preview. Supports `Range` (used for PDF, video, audio and text previews). |
-| `PATCH` | `/files/:id` | Body: `{ name }`. Renames; extension must stay allowed and the name must be unique. |
-| `DELETE` | `/files/:id` | Soft delete: moves to Trash and revokes active share links. Returns `{ revokedLinks }`. |
-
-### Trash (owner only)
-
-| Method | Path | Description |
-| --- | --- | --- |
-| `GET` | `/trash` | List trashed files with time remaining. |
-| `POST` | `/trash/:id/restore` | Restore a trashed file to the library. |
-| `DELETE` | `/trash/:id` | Permanently delete one trashed file and free its storage. |
-| `DELETE` | `/trash` | Empty Trash (all trashed files for the user). |
-
-### Share links (owner only)
-
-| Method | Path | Description |
-| --- | --- | --- |
-| `GET` | `/shares` | List all share links with file, status (`active`, `expired`, `revoked`), password flag, expiry, download count and last download time. |
-| `POST` | `/shares` | Body: `{ fileId, expiresIn, expiresAt?, password?, recipientEmail?, message? }`. `expiresIn` is `1d`, `7d`, `30d`, `never` or `custom` (then `expiresAt` ISO string is required). Returns `{ share, email? }`. |
-| `PATCH` | `/shares/:id` | Update expiry (`expiresIn`, `expiresAt`) and/or `password` (`null` removes it). Setting a password or removing it invalidates older grants. Reactivating an expired link is allowed with a new expiry. Revoked links cannot be edited. |
-| `POST` | `/shares/:id/revoke` | Revoke a link immediately. |
-| `POST` | `/shares/:id/send` | Body: `{ email, message? }`. Sends the link by email when SMTP is configured. |
-
-### Public share endpoints (no account required)
-
-| Method | Path | Description |
-| --- | --- | --- |
-| `GET` | `/share/:token` | Share metadata: file name/type/size/preview kind, owner display name, expiry, download count, password flag. Returns `404 SHARE_NOT_FOUND`, `410 SHARE_REVOKED`, `410 SHARE_EXPIRED` or `404 SHARE_FILE_MISSING` when unavailable. |
-| `POST` | `/share/:token/verify` | Body: `{ password? }`. Checks the password (if any) and returns `{ grant, expiresInSeconds }`. Wrong password → `401 INVALID_PASSWORD`. Rate-limited. |
-| `GET` | `/share/:token/preview?grant=...` | Inline preview stream with Range support. Requires a valid grant. |
-| `GET` | `/share/:token/download?grant=...` | Attachment download stream. Requires a valid grant. Counts a download on completion. |
-
-Grants are short-lived JWTs tied to the share, the file and the share's access version. Expiry and revocation are re-checked on every access, and password changes invalidate old grants.
-
-### Dashboard, activity and user data
-
-| Method | Path | Auth | Description |
-| --- | --- | --- | --- |
-| `GET` | `/dashboard` | Bearer | Stats, file-type breakdown, recent files and recent activity. |
-| `GET` | `/activity` | Bearer | Paginated activity feed. Query: `page`, `limit` (max 50). |
-
----
-
-## Security notes
-
-- Files are never served from a public URL. Local files live under `server/storage/<ownerId>/<random>.<ext>` and are only readable through the API. Cloudinary assets are `authenticated` and fetched with a server-generated signed URL.
-- File access queries always include `owner: req.user._id`, so ownership checks happen at the database layer.
-- Share tokens are 32 random bytes encoded as base64url. Password-reset tokens are 32 random bytes, stored only as a SHA-256 hash.
-- The share page never receives storage keys or credentials — only a short-lived grant.
-- Downloads set `Content-Disposition`, `X-Content-Type-Options: nosniff` and `Cache-Control: private, no-store`.
-- Uploaded content is inspected with `file-type` (magic bytes for binary formats, ZIP container inspection for DOCX/XLSX/PPTX, compound-file headers for legacy Office, strict UTF-8 checks for text). The declared extension and MIME type must match the detected type.
-- Content-Security-Policy (set by Helmet on every response): `default-src 'self'`, `script-src 'self'`, `script-src-attr 'none'`, `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`, `img-src 'self' data: blob: https://res.cloudinary.com`, `media-src 'self' blob: https://res.cloudinary.com`, `font-src 'self' data: https://fonts.gstatic.com`, `connect-src 'self' https://res.cloudinary.com` (plus `CSP_CONNECT_SRC`), `frame-src 'self' blob:`, `object-src 'none'`, `frame-ancestors 'none'`, `base-uri 'self'`, `form-action 'self'`. `X-Frame-Options: DENY` matches `frame-ancestors`. `unsafe-inline` applies to styles only because React, Framer Motion, Recharts and react-hot-toast need inline styles; scripts never allow `unsafe-inline` or `unsafe-eval`. `upgrade-insecure-requests` is added only when `CLIENT_URL` starts with `https://`.
-- In development the CSP is sent as `Content-Security-Policy-Report-Only` so the Vite dev server and local tools stay usable. Set `CSP_REPORT_ONLY=false` to enforce it locally, or `CSP_REPORT_ONLY=true` in production to test before enforcing.
-- Do not put real secrets in `.env.example` or commit `.env`.
-
----
-
-## Deployment instructions
-
-### Option A — single service (simplest)
-
-The API serves the built React app from `client/dist` on the same origin.
-
-1. Set `NODE_ENV=production` on the server.
-2. Set at least: `MONGODB_URI`, `JWT_SECRET` (32+ random characters), `CLIENT_URL` (your public HTTPS URL), `PORT`, `HOST=0.0.0.0` if the platform requires it. If one reverse proxy or load balancer sits in front of the API, also set `TRUST_PROXY=1` so rate limits use the real visitor IP.
-3. Set Cloudinary and SMTP variables for real file storage and email.
-4. Build and start:
-   ```bash
-   npm run install:all
-   npm run build
-   npm start
-   ```
-5. Put a reverse proxy or platform load balancer in front for HTTPS. Client routes (`/`, `/login`, `/share/:token`, …) are served by the SPA fallback automatically.
-
-If you use local disk storage in production, attach a persistent volume at `server/storage`; otherwise use Cloudinary.
-
-### Option B — separate frontend and API
-
-1. Deploy `server/` as a Node service with the production variables above. Set `CLIENT_URL` to the frontend origin. In production this is the only browser origin allowed by CORS; localhost origins are allowed in development only.
-2. Build the client with `VITE_API_URL=https://api.your-domain.com`:
-   ```bash
-   cd client
-   VITE_API_URL=https://api.your-domain.com npm run build
-   ```
-3. Deploy `client/dist` to any static host (Netlify, Vercel, Cloudflare Pages, S3 + CDN, Nginx). Configure an SPA rewrite so every path returns `index.html`.
-4. Ensure the public URLs use HTTPS and that `CLIENT_URL` has no trailing slash.
-5. If the client is built with a separate `VITE_API_URL`, add that origin to the API server's `CSP_CONNECT_SRC` (for example `CSP_CONNECT_SRC=https://api.your-domain.com`). When the static host sends its own headers, set the same CSP there. The API server's CSP header protects HTML it serves itself.
-
-### Production checklist
-
-- [ ] `NODE_ENV=production`
-- [ ] `MONGODB_URI` points to a persistent MongoDB (Atlas recommended)
-- [ ] `JWT_SECRET` is a strong random value, not the development secret
-- [ ] `CLIENT_URL` is the real public URL
-- [ ] Cloudinary credentials are set (or a persistent disk is mounted at `server/storage`)
-- [ ] SMTP credentials are set and the sending domain is verified
-- [ ] HTTPS is terminated in front of the API and web app
-- [ ] `TRUST_PROXY=1` set when a single reverse proxy or load balancer sits in front of the API (leave empty when exposed directly)
-- [ ] CSP enforced (default in production). Test with `CSP_REPORT_ONLY=true` first if the deployment uses extra origins, then add them to `CSP_CONNECT_SRC`
-- [ ] Backups are enabled for the database
-
-### Health check
-
-`GET /api/health` returns:
-
-```json
-{
-  "status": "ok",
-  "service": "vaultly-api",
-  "database": "MongoDB",
-  "storage": "cloudinary",
-  "email": "smtp",
-  "time": "2026-01-01T00:00:00.000Z"
-}
-```
-
----
-
-## Verification status and known limits
-
-The following was verified end to end in a browser against the production build served by Express (`http://127.0.0.1:5050`) and the API on 2026-12-24. API checks on fresh server instances: **85 of 85** functional smoke checks, **79 of 79** security checks, and **13 of 13** rate-limit and size-limit checks passed.
-
-- Registration, login, logout, protected-route redirects, session persistence after reload, wrong-password error.
-- Forgot password → development reset link → reset → login with the new password.
-- Upload queue with two files (TXT + PNG), progress and summary; files appear in My Files and Dashboard.
-- File preview (text fetched with Range), owner download, rename dialog wiring, share creation with password, share download, download counter.
-- Public share page in an incognito tab: password gate, wrong-password error, unlock, preview, download; revoked link state; expired link state (real expiry after 5.5 minutes).
-- Edit link settings (kept current expiry, added a password), revoke link, copy link action.
-- Trash soft delete (share links revoked), restore, empty trash state, storage usage updates.
-- Activity feed, profile update, Settings page.
-- Cross-user isolation: a second account received `404 FILE_NOT_FOUND` for download, preview, rename, delete, share and restore of the first user's file, and saw 0 files / 0 storage.
-- Landing page, 404 page, mobile layout at 390 × 844 (landing, dashboard, My Files, sidebar drawer, public share page), desktop layout at 1440 × 900.
-- Production build (`vite build`) passes; the built client is served by Express with SPA fallback.
-- Desktop (1440 × 900) pass on the production build: register, dashboard with both charts, upload (TXT + PNG), My files search and type filter, rename (bad extension blocked, valid rename applied), text preview, create a password-protected share, public share page (gate, wrong password, unlock, preview, download, count), Shared links list, edit-settings dialog defaults to "Keep current", revoke, revoked public page, move to Trash, delete forever, profile update, password change (old password rejected, new password works, session kept), Activity feed, 404 page, and "Explore features" on the 404 page scrolling to `/#features`.
-- Mobile (390 × 844) pass on the production build: landing and menu, dashboard, My files, drawer navigation, Shared links, Trash, Settings, Activity and the public share page (gate, unlock, image preview) — no horizontal overflow on any of these pages.
-
-**Content Security Policy (2026-12-24)**
-
-Tested in a browser against the production build served by Express. First with `Content-Security-Policy-Report-Only`: the only violations were inline `<style>` injections from react-hot-toast, so `style-src` now allows `'unsafe-inline'` (scripts stay strict). After that change, report-only showed no violations on landing, dashboard, My files, Shared links, Trash, Activity, Settings, the 404 page, image/PDF/text previews, the public share page and a share download. Then the policy was enforced (`CSP_REPORT_ONLY=false`): the same pages and previews worked with no violations, the injected `<style>` and `blob:` previews loaded, and a test inline `<script>` was blocked (`script-src 'self'`). The `Content-Security-Policy` header is sent on HTML and API responses; `X-Frame-Options` is `DENY`. Production defaults (`CSP_REPORT_ONLY` false, `CSP_CONNECT_SRC` origin filtering) were checked with a production config.
-
-**Security review (2026-12-24)**
-
-Tested with 92 automated API checks and browser inspection. Fixed during the review: JWT and grant algorithm pinning (`HS256`), production CORS allow-list limited to `CLIENT_URL`, `TRUST_PROXY` now off by default (previously the API trusted `X-Forwarded-For` from any client), change-password and share-email rate limits added, login timing equalized for unknown emails, UTF-8 charset for text previews, and the `/#features` anchor scroll and mobile dashboard chart overflow fixes in the client.
-
-- **Auth and JWT:** `HS256` pinned; `alg=none`, wrong-secret, edited-payload and wrong-scope tokens rejected; a session token cannot be used as a share grant; logout, password reset and password change invalidate old sessions (`tokenVersion`).
-- **Passwords and reset tokens:** bcrypt cost 12; reset tokens are 256-bit random values stored only as SHA-256 hashes, expire after 30 minutes, work once, and invalidate sessions. Forgot-password responses do not show whether an email exists; the development reset link is returned only when `NODE_ENV` is not `production` and SMTP is off.
-- **Ownership:** every file, trash, share and activity query is filtered by the signed-in owner. A second account got 404 for download, preview, rename, delete, share, restore, revoke, edit and send on the first account's file and links.
-- **Share links:** 256-bit random tokens; access grants are separate JWTs bound to the share id, file id and access version. Changing the password or revoking bumps the access version and kills old grants. Revoked, expired and trashed files are blocked even when a valid grant is presented (410).
-- **Uploads:** extension allow-list plus real content detection (`file-type`) plus declared MIME check; text and JSON must be valid UTF-8; fake PDF, SVG-as-PNG, HTML-as-PDF and executable-as-TXT are rejected; unsafe file-name characters are stripped; wrong field names rejected; files over `MAX_FILE_SIZE_BYTES` return 413; quota and storage reservation are atomic.
-- **NoSQL injection:** Zod schemas reject operator objects (`{$ne: ...}`) in body, query and params; tested on login, register, forgot password, file list, rename, share verify and share tokens. Regex search input is escaped.
-- **Rate limits:** 1200 API requests per 15 minutes; login 20 failures per 15 minutes; sign-up 20 per hour; forgot password 8 per hour; share password 30 failures per 15 minutes; change-password 10 failures per 15 minutes; share email 20 per hour per user. With `TRUST_PROXY` off, a spoofed `X-Forwarded-For` does not reset any limit (tested).
-- **CORS and headers:** production allows only `CLIENT_URL`; unknown origins get 403 on normal and preflight requests. Helmet headers, no `X-Powered-By`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store` on file delivery, and RFC 5987 `Content-Disposition`.
-- **Secrets:** `.env` is gitignored; the built client contains no secrets; API responses and `/api/health` expose no credentials; production refuses to start with a missing or short `JWT_SECRET`; `/api/health` returns only status labels, and error responses hide stack traces in production.
-
-**Temporary development-mode testing vs real services**
-
-- **MongoDB:** tested with the in-memory development fallback. A real `MONGODB_URI` (Atlas) was **not** provided, so Atlas was not tested live. The connection code is ready in `server/src/config/db.js`.
-- **Cloudinary:** no credentials were provided, so uploads were tested with the private local disk provider. The Cloudinary upload/delete/signed-streaming code in `server/src/services/storage.service.js` is ready but was **not** tested against a live account.
-- **SMTP:** no credentials were provided, so email was tested in console mode (`not_configured` responses, reset link shown only in development). The Nodemailer transport and templates are ready but real delivery was **not** tested.
-- **JWT:** fully tested (sign-in, `/me`, protected routes, logout invalidation, password-reset invalidation, grant tamper rejection).
-
-**Known limits / notes**
-
-- In-memory development database data disappears on server restart. Set `MONGODB_URI` to persist data.
-- The CSP allows inline styles (`style-src 'unsafe-inline'`) because React, Framer Motion, Recharts and react-hot-toast use them. Scripts do not allow `unsafe-inline` or `unsafe-eval`. If you host the client on a separate static host (Option B), replicate the CSP header there and add the API origin to `connect-src`.
-- `trust proxy` is off by default. Behind a proxy, set `TRUST_PROXY` to the number of proxy hops (usually `1`), or rate limits will treat every visitor as the proxy address.
-- The main client bundle is about 547 KB minified (177 KB gzipped) after route-level code splitting; the Vite build prints a non-blocking chunk-size warning for it. The Recharts dashboard code is in a separate lazy chunk (436 KB / 123 KB gzipped).
-- Share link emails contain the link only. Passwords are never included in emails; share them separately.
-- Restoring a file from Trash does not reactivate its previously revoked share links. Create a new link.
-- Avatar uploads, folder hierarchies, team workspaces, billing and per-visitor analytics are not part of this app.
-- Playwright-style screenshots in this README were captured with browser animations paused by the preview panel, so they are still frames.
+| Public | `GET /health`, `GET /meta` |
+| Auth | `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, `POST /auth/logout`, `POST /auth/forgot-password`, `POST /auth/reset-password/:token`, `POST /auth/change-password`, `PATCH /auth/profile` |
+| Files | `GET /files`, `POST /files` (multipart, dev), `POST /files/upload-signature`, `POST /files/upload-finalize`, `GET /files/:id`, `GET /files/:id/download`, `GET /files/:id/preview`, `PATCH /files/:id`, `DELETE /files/:id` |
+| Trash | `GET /trash`, `POST /trash/:id/restore`, `DELETE /trash/:id`, `DELETE /trash` |
+| Shares (owner) | `GET /shares`, `POST /shares`, `PATCH /shares/:id`, `POST /shares/:id/revoke`, `DELETE /shares/:id`, `POST /shares/:id/send` |
+| Shares (public) | `GET /share/:token`, `POST /share/:token/verify`, `GET /share/:token/preview?grant=...`, `GET /share/:token/download?grant=...` |
+| Insights | `GET /dashboard`, `GET /activity` |
+| Internal | `GET /internal/cleanup`, `GET /internal/reconcile-storage` (require `CRON_SECRET`) |
+
+## Verification status (2026-12-30)
+
+What was actually run for this revision:
+
+- **Isolated automated suite: 33 of 33 passed** (`cd server && npm test`). It runs the real Express app against an in-memory MongoDB database and a mocked Cloudinary store (fake cloud name, no network calls to Cloudinary, no production credentials). It covers all 20 declared extensions (upload, preview, Range, download counters, sharing, share delete), mismatched content and MIME rejection, unsupported formats, upload signature/finalize, duplicate and concurrent finalize, quota limits, cross-user isolation, revoke, password grants, expiry, share deletion, trash/restore/permanent delete, rename rules, private signed delivery, and fail-closed cleanup guards.
+- **Earlier backend integration checks: 104 of 104 passed** (before the isolated suite; this run used the real Cloudinary account and led to the data-loss incident). A test script started the real Express app in-process with a temporary in-memory MongoDB and the real Cloudinary account, then exercised: registration, login, logout invalidation, invalid tokens, upload of PDF, DOCX, PNG, TXT and ZIP through the production path (signature → Cloudinary → finalize), preview bytes for each type, Range request for text preview, download counters (preview does not count), duplicate name auto-rename, rejected fake files with asset cleanup, unsupported extensions, quota rejection, dashboard and storage totals, share creation, 7-day and custom expiry (including past and under-5-minutes rejection), expired-link rejection for meta/preview/download, password-protected shares, wrong password, grant bound to one share, password change invalidating old grants, revoke, unknown token, tampered grant, full cross-user isolation (view, download, preview, rename, delete, share, revoke, edit, restore), soft delete revoking links, Trash storage accounting, restore without reactivating links, delete forever releasing storage, empty Trash, retention cleanup, rename rules, activity feed and a secret-leak scan of public endpoints. All test Cloudinary assets were destroyed afterwards.
+- **Frontend production build:** `npm run build` in `client/` passed.
+- **Production read-only checks:** frontend `/` and `/share/:token` return 200 (SPA rewrite works); the deployed JS bundle contains `https://vaultly-api2.vercel.app` and no secrets; `GET /api/health` reports `database: MongoDB`, `storage: cloudinary`; `GET /api/meta` returns the expected limits and allowed extensions; CORS allows `https://vaultly-alpha-brown.vercel.app` and rejects an unknown origin with 403; security headers (CSP, HSTS, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`) are present; `/api/internal/cleanup` without the secret returns 401; unknown API path returns JSON 404.
+
+What was **not** verified:
+
+- A real browser upload and full click-through against the production deployment with the latest code. Live production checks are read-only; no production uploads were performed.
+- Real email delivery: SMTP is not configured in production (`email: "console"`), so password-reset emails are not sent. The share creation dialog offers Copy Link only; email fields are removed.
+- Files over 50 MB (the limit intentionally rejects them).
+
+## Known limits
+
+- Uploads are one file per API request (the queue uploads several files one after another).
+- SMTP is optional; without it, password reset in production cannot deliver the email.
+- Cloudinary free-plan PDF/ZIP delivery requires the account setting above.
+- Restoring a file from Trash does not reactivate its revoked share links.
+- Rejected uploads and failed finalize steps destroy the stored asset; an interrupted direct upload that never reaches finalize is removed by the production cleanup job after 24 hours only when cleanup is enabled and confirmed.
+- Cleanup is fail-closed: abandoned Cloudinary assets are removed only in production with `CLEANUP_ALLOW_WRITES=true`, a confirmed database name and folder, and `CLEANUP_ABANDONED_DRY_RUN=false`.
+- Abandoned-upload cleanup, the dashboard charts and Mammoth DOCX conversion load extra JavaScript in separate chunks; Vite prints a non-blocking chunk-size warning for the main bundle.
+- No folder hierarchy, team workspaces, billing or account deletion are part of this project.

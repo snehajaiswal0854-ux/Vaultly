@@ -167,6 +167,28 @@ const revokeShare = asyncHandler(async (req, res) => {
   res.json({ share: serializeShare(share, file), message: 'Share link revoked. It can no longer be used.' });
 });
 
+const deleteShare = asyncHandler(async (req, res) => {
+  const share = await findOwnedShare(req.user._id, req.params.id);
+  const file = await File.findById(share.file);
+
+  // Delete only this share record. The file, its storage asset and other share links stay untouched.
+  const deleted = await ShareLink.deleteOne({ _id: share._id, owner: req.user._id });
+  if (deleted.deletedCount !== 1) {
+    throw new ApiError(404, 'Share link not found.', 'SHARE_NOT_FOUND');
+  }
+
+  await logActivity({
+    owner: req.user._id,
+    type: 'share_deleted',
+    message: `Deleted the share link for “${file ? file.name : 'a removed file'}”.`,
+    file: share.file,
+    fileName: file ? file.name : null,
+    meta: { shareId: share._id },
+  });
+
+  res.json({ message: 'Share link deleted. It can no longer be used.', id: String(share._id) });
+});
+
 const sendShare = asyncHandler(async (req, res) => {
   const { email, message } = parse(sendShareSchema, req.body);
   const share = await findOwnedShare(req.user._id, req.params.id);
@@ -203,4 +225,4 @@ const sendShare = asyncHandler(async (req, res) => {
   res.json({ share: serializeShare(share, file), email: result });
 });
 
-module.exports = { createShare, listShares, updateShare, revokeShare, sendShare };
+module.exports = { createShare, listShares, updateShare, revokeShare, deleteShare, sendShare };

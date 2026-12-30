@@ -80,6 +80,11 @@ module.exports = {
   defaultStorageLimit: int(process.env.DEFAULT_STORAGE_LIMIT_BYTES, 5 * 1024 * 1024 * 1024, { min: 1024 }),
   maxFileSize: int(process.env.MAX_FILE_SIZE_BYTES, 50 * 1024 * 1024, { min: 1024 }),
   trashRetentionDays: int(process.env.TRASH_RETENTION_DAYS, 30, { min: 1, max: 3650 }),
+  // Cleanup is fail-closed. Destructive maintenance needs explicit production opt-in and a DB/folder identity check.
+  cleanupAllowWrites: bool(process.env.CLEANUP_ALLOW_WRITES, false),
+  cleanupAbandonedDryRun: bool(process.env.CLEANUP_ABANDONED_DRY_RUN, true),
+  cleanupExpectedDbName: String(process.env.CLEANUP_EXPECTED_DB_NAME || '').trim(),
+  cleanupExpectedFolder: String(process.env.CLEANUP_EXPECTED_FOLDER || '').trim(),
   passwordResetTtlMinutes: 30,
   bcryptRounds: 12,
   storageDir: path.resolve(__dirname, '..', '..', 'storage'),
